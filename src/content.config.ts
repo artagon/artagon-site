@@ -13,6 +13,8 @@
 import { defineCollection } from "astro:content";
 import { z } from "astro/zod";
 import { glob } from "astro/loaders";
+import { FAQ_CATEGORIES } from "./data/faq";
+import { faqCollectionSeeds } from "./lib/faq-content";
 
 /** Single call-to-action chip. */
 const cta = z.object({
@@ -65,53 +67,55 @@ const onRamp = z.object({
 });
 
 /** Base frontmatter shared by every marketing page. */
-const pageBase = z.object({
-  title: z.string().min(1),
-  /**
-   * SEO description — bounded 80-160 chars to fit Google's SERP
-   * truncation window. USMR Phase 5.5.14 promoted this from a
-   * `lint-meta will enforce…` comment (the `lint:meta` script
-   * never existed) to a Zod-enforced bound; over-length descriptions
-   * now fail at content-load time, exactly where the violation is
-   * authored.
-   */
-  description: z.string().min(80).max(160),
-  eyebrow: z.string().min(1),
-  headline: z.string().min(1),
-  lede: z.string().min(1),
-  ctas: z.array(cta).default([]),
-  // USMR Phase 5.5.16-pt163 — `heroFont` frontmatter field removed.
-  // Pre-pt163 the schema accepted ["space-grotesk", "fraunces",
-  // "inter-tight"] but those token names don't match the runtime
-  // canonical set (["grotesk", "fraunces", "dmserif", "mono"] per
-  // [data-hero-font] in theme.css). AND no page actually read the
-  // value to propagate onto <html data-hero-font> — every page
-  // rendered BaseLayout's hardcoded "fraunces" default. Pure dead
-  // frontmatter with a broken schema. If per-page hero-font is
-  // re-introduced later, both schema enum AND BaseLayout wire-up
-  // need to land together.
-  // USMR Phase 5.5.16-pt164 — `accent` field removed. Pre-pt164 the
-  // schema accepted `accent: z.string().optional()` but ZERO .mdx
-  // files set the value AND ZERO pages read `post.data.accent`. Pure
-  // dead schema. Per-page accent override is already runtime-toggleable
-  // via the Tweaks panel (`[data-accent]` on <html>); a content-level
-  // override would need both new schema + a BaseLayout wire-up to land
-  // together (mirrors the pt163 heroFont removal).
-  /** Free-form taxonomy tags; reused by /standards and writing. */
-  tags: z.array(z.string()).default([]),
-  /**
-   * Optional bridge story — only `platform.mdx` populates this. The
-   * planned Phase-5.x `scripts/lint-bridge.mjs` consumer was deferred
-   * (see `bridgeStory` schema docstring above for context); the field
-   * remains reserved for any future route that wires it up.
-   */
-  bridge: bridgeStory.optional(),
-  /**
-   * Optional on-ramp card — only `home.mdx` populates this today. Rendered
-   * near the bottom of `/` as a design-partner CTA with a contact mini-card.
-   */
-  onRamp: onRamp.optional(),
-}).strict();
+const pageBase = z
+  .object({
+    title: z.string().min(1),
+    /**
+     * SEO description — bounded 80-160 chars to fit Google's SERP
+     * truncation window. USMR Phase 5.5.14 promoted this from a
+     * `lint-meta will enforce…` comment (the `lint:meta` script
+     * never existed) to a Zod-enforced bound; over-length descriptions
+     * now fail at content-load time, exactly where the violation is
+     * authored.
+     */
+    description: z.string().min(80).max(160),
+    eyebrow: z.string().min(1),
+    headline: z.string().min(1),
+    lede: z.string().min(1),
+    ctas: z.array(cta).default([]),
+    // USMR Phase 5.5.16-pt163 — `heroFont` frontmatter field removed.
+    // Pre-pt163 the schema accepted ["space-grotesk", "fraunces",
+    // "inter-tight"] but those token names don't match the runtime
+    // canonical set (["grotesk", "fraunces", "dmserif", "mono"] per
+    // [data-hero-font] in theme.css). AND no page actually read the
+    // value to propagate onto <html data-hero-font> — every page
+    // rendered BaseLayout's hardcoded "fraunces" default. Pure dead
+    // frontmatter with a broken schema. If per-page hero-font is
+    // re-introduced later, both schema enum AND BaseLayout wire-up
+    // need to land together.
+    // USMR Phase 5.5.16-pt164 — `accent` field removed. Pre-pt164 the
+    // schema accepted `accent: z.string().optional()` but ZERO .mdx
+    // files set the value AND ZERO pages read `post.data.accent`. Pure
+    // dead schema. Per-page accent override is already runtime-toggleable
+    // via the Tweaks panel (`[data-accent]` on <html>); a content-level
+    // override would need both new schema + a BaseLayout wire-up to land
+    // together (mirrors the pt163 heroFont removal).
+    /** Free-form taxonomy tags; reused by /standards and writing. */
+    tags: z.array(z.string()).default([]),
+    /**
+     * Optional bridge story — only `platform.mdx` populates this. The
+     * planned Phase-5.x `scripts/lint-bridge.mjs` consumer was deferred
+     * (see `bridgeStory` schema docstring above for context); the field
+     * remains reserved for any future route that wires it up.
+     */
+    bridge: bridgeStory.optional(),
+    /**
+     * Optional on-ramp card — only `home.mdx` populates this today. Rendered
+     * near the bottom of `/` as a design-partner CTA with a contact mini-card.
+     */
+    onRamp: onRamp.optional(),
+  })
+  .strict();
 
 // Astro 6 content layer: each collection declares its own loader so
 // pages, writing, and authors collections can be authored as siblings
@@ -170,4 +174,17 @@ const authors = defineCollection({
   }),
 });
 
-export const collections = { pages, writing, authors };
+// LAYOUT-11E: this data loader keeps FAQ Markdown in src/data/faq.ts while
+// letting Astro validate and serialize each entry before its trusted renderer.
+const faqs = defineCollection({
+  loader: () => faqCollectionSeeds(),
+  schema: z
+    .object({
+      category: z.enum(FAQ_CATEGORIES),
+      question: z.string().min(1),
+      answer: z.string(),
+    })
+    .strict(),
+});
+
+export const collections = { pages, writing, authors, faqs };

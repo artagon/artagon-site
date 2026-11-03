@@ -1,4 +1,5 @@
 ---
+import { getCollection } from 'astro:content';
 import Base from '../../layouts/BaseLayout.astro';
 import FaqItem from '../../components/FaqItem.astro';
 import FaqSearch from '../../components/FaqSearch.astro';
@@ -10,10 +11,22 @@ const page = {
   description: "Frequently asked questions about Artagon's identity platform: OIDC 2.1, GNAP, verifiable credentials, device attestation, and authorization.",
 };
 
-// Group FAQs by category
+// LAYOUT-11E: render only validated Content Layer entries, in authored order.
+const collectionFaqs = await getCollection('faqs');
+const byId = new Map(collectionFaqs.map((faq) => [faq.id, faq]));
+if (byId.size !== FAQS.length || collectionFaqs.length !== FAQS.length) {
+  throw new Error('FAQ collection does not preserve the canonical FAQ records');
+}
+const orderedFaqs = FAQS.map(({ id }) => {
+  const entry = byId.get(id);
+  if (!entry) throw new Error(`FAQ collection is missing canonical entry: ${id}`);
+  return entry;
+});
+
+// Group FAQs by category without changing the original route order.
 const faqsByCategory = FAQ_CATEGORIES.map(category => ({
   category,
-  items: FAQS.filter(faq => faq.category === category)
+  items: orderedFaqs.filter(faq => faq.data.category === category)
 })).filter(group => group.items.length > 0);
 
 const stripMarkdown = (value: string) =>
@@ -61,7 +74,7 @@ const faqSchema = {
         <div class="faq-category" data-category={group.category}>
           <h2 class="faq-category-title">{group.category}</h2>
           <div class="faq-list">
-            {group.items.map(item => <FaqItem {...item} />)}
+            {group.items.map(item => <FaqItem item={item} />)}
           </div>
         </div>
       ))}

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { load } from "cheerio";
 import { safeJsonLd } from "../src/lib/charset.ts";
 
 // Adversarial security tests for src/lib/charset.ts.
@@ -136,6 +137,21 @@ describe("safeJsonLd — adversarial security", () => {
     const out = safeJsonLd(payload);
     const parsed = JSON.parse(out);
     expect(parsed["@type"]).toBe("WebSite");
+  });
+
+  test("script-closing and HTML payloads stay JSON data in parsed HTML", () => {
+    const payload = {
+      name: '</script><img src=x onerror="alert(1)">',
+      html: "<svg onload=alert(1)>",
+    };
+    const $ = load(
+      `<script type="application/ld+json">${safeJsonLd(payload)}</script>`,
+    );
+    const scripts = $("script[type='application/ld+json']");
+
+    expect(scripts).toHaveLength(1);
+    expect($("img, svg")).toHaveLength(0);
+    expect(JSON.parse(scripts.text())).toEqual(payload);
   });
 
   test("JSON.parse natively understands all emitted escape forms", () => {

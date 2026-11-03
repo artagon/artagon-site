@@ -1,15 +1,17 @@
 ---
-import type { FaqItem } from '../data/faq';
+import type { FaqCollectionEntry } from '../lib/faq-content';
 import { renderMarkdown } from '../lib/markdown';
 
-interface Props extends FaqItem {}
-const item: Props = Astro.props;
-const renderedAnswer = await renderMarkdown(item.answer);
+interface Props {
+  item: FaqCollectionEntry;
+}
+const { item }: Props = Astro.props;
+const renderedAnswer = await renderMarkdown(item);
 ---
 
 <details id={item.id} class="faq-item">
   <summary class="faq-question">
-    <span class="faq-q-text">{item.question}</span>
+    <span class="faq-q-text">{item.data.question}</span>
     <svg class="faq-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
       <path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>

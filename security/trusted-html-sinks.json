@@ -1,0 +1,45 @@
+{
+  "sinks": [
+    {
+      "module": "src/lib/charset.ts",
+      "export": "safeJsonLd",
+      "contract": {
+        "input": "JSON-compatible structured data",
+        "output": "JSON.parse-compatible script text with HTML-significant characters escaped",
+        "rejects": ["script termination", "raw HTML element injection"]
+      }
+    },
+    {
+      "module": "src/lib/markdown.ts",
+      "export": "renderMarkdown",
+      "contract": {
+        "input": "FAQ Content Layer value matching canonical id, category, question, and answer",
+        "pipeline": "dedicated unified, remark-parse, remark-smartypants, remark-rehype, and rehype-stringify pipeline; raw HTML disabled and rejected before conversion; HAST raw nodes rejected",
+        "elements": [
+          "p",
+          "strong",
+          "em",
+          "code",
+          "pre",
+          "ul",
+          "ol",
+          "li",
+          "a",
+          "br",
+          "img"
+        ],
+        "attributes": {
+          "a": ["href", "title", "rel"],
+          "img": ["src", "alt", "title"]
+        },
+        "urls": [
+          "https:",
+          "mailto:",
+          "same-origin single-slash root-relative",
+          "#fragment"
+        ],
+        "serialization": "attribute values are escaped; URLs are entity-decoded and ASCII controls and whitespace are removed before validation"
+      }
+    }
+  ]
+}
