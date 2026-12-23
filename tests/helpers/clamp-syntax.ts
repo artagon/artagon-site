@@ -10,7 +10,10 @@ export function findInvalidClamps(body: string, rel: string): ClampFinding[] {
     m.replace(/[^\n]/g, " "),
   );
   if (rel.endsWith(".astro") || rel.endsWith(".tsx") || rel.endsWith(".jsx")) {
-    stripped = stripped.replace(/\/\/[^\n]*/g, (m) => m.replace(/./g, " "));
+    // F-46: preserve URL schemes like `https://` while stripping line comments.
+    stripped = stripped.replace(/(^|[^:])(\/\/[^\n]*)/g, (_m, prefix: string, comment: string) =>
+      `${prefix}${comment.replace(/./g, " ")}`,
+    );
   }
   const findings: ClampFinding[] = [];
   const re = /clamp\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g;
@@ -19,13 +22,18 @@ export function findInvalidClamps(body: string, rel: string): ClampFinding[] {
     const args = m[1]!.split(",");
     for (const arg of args) {
       const trimmed = arg.trim();
-      if (/[a-z0-9)]\s*[+\-]\s*[a-z0-9.]/i.test(trimmed)) {
-        if (!/^\s*calc\(/i.test(trimmed)) {
-          const before = stripped.slice(0, m.index);
-          const line = before.split("\n").length;
-          findings.push({ file: rel, line, match: m[0] });
-          break;
-        }
+      if (/^\s*calc\(/i.test(trimmed)) continue;
+      // F-46: ignore hyphens inside CSS custom property names (`var(--fs-min)`).
+      const normalized = trimmed.replace(/--[a-z0-9-]+/gi, "PROP");
+      if (
+        /([a-z0-9)%])\s*\+\s*([a-z0-9.(])/i.test(normalized) ||
+        /([0-9)%])\s*-\s*([0-9.(a-z])/i.test(normalized) ||
+        /\s-\s/.test(normalized)
+      ) {
+        const before = stripped.slice(0, m.index);
+        const line = before.split("\n").length;
+        findings.push({ file: rel, line, match: m[0] });
+        break;
       }
     }
   }

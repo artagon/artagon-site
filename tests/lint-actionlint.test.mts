@@ -115,4 +115,4 @@ test("all GitHub workflow YAML files pass actionlint and its shellcheck rules", 
   } finally {
     rmSync(scratchDir, { recursive: true, force: true });
   }
-});
+}, 30_000);

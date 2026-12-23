@@ -59,4 +59,31 @@ describe("Invalid clamp() syntax detection", () => {
     }
     expect(allFindings.length).toBe(0);
   });
+
+  test("handles hyphenated CSS variables and URL schemes accurately (F-46)", () => {
+    expect(
+      findInvalidClamps(
+        ".ok { font-size: clamp(var(--fs-min), 2vw, var(--fs-max)); }",
+        "src/styles/ok.css",
+      ),
+    ).toEqual([]);
+    expect(
+      findInvalidClamps(
+        ".ok { font-size: clamp(1rem, calc(0.65rem + 1vw), 2rem); }",
+        "src/styles/ok.css",
+      ),
+    ).toEqual([]);
+    expect(
+      findInvalidClamps(
+        ".bad { font-size: clamp(1rem, var(--fs-min) + 1vw, 2rem); }",
+        "src/styles/bad.css",
+      ),
+    ).toHaveLength(1);
+    expect(
+      findInvalidClamps(
+        'const u = "https://example.com"; const s = "clamp(10px, 2px + 1vw, 20px)";',
+        "src/components/Bad.tsx",
+      ),
+    ).toHaveLength(1);
+  });
 });

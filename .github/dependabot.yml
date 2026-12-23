@@ -41,6 +41,11 @@ updates:
         patterns: ["astro", "@astrojs/*"]
       dev-deps:
         dependency-type: development
+        update-types: ["minor", "patch"]
+        exclude-patterns:
+          - "@playwright/test"
+          - "@google/design.md"
+          - "@ast-grep/cli"
     open-pull-requests-limit: 5
     reviewers:
       - "@artagon/owners"
@@ -54,7 +59,23 @@ updates:
       # 0.9.12 accepts TypeScript ^5 || ^6 only. Remove this when it widens.
       - dependency-name: "typescript"
         versions: [">=7.0.0"]
-      # Playwright 1.x → 2.x needs a human reviewer per the build-config
-      # capability spec (openspec/specs/build-config/spec.md).
+      # F-12: @playwright/test MUST move in lockstep with the digest-pinned
+      # mcr.microsoft.com/playwright:vX.Y.Z-jammy container images in
+      # .github/workflows/playwright.yml (per openspec/specs/build-config/spec.md).
       - dependency-name: "@playwright/test"
-        update-types: ["version-update:semver-major"]
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      # F-12: @google/design.md is pinned to the DESIGN.md contract version.
+      - dependency-name: "@google/design.md"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      # F-12: @ast-grep/cli is pinned to the verified project linter engine.
+      - dependency-name: "@ast-grep/cli"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"

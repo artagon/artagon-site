@@ -197,6 +197,30 @@ jobs:
         timeout-minutes: 3
         run: apt-get update && apt-get install -y --no-install-recommends jq
 
+      # F-16: provision nginx, openssl, and digest-verified Caddy so
+      # tests/server-samples.test.mts executes in CI instead of skipping.
+      - name: Install server-sample binaries for Vitest (shard 1 only)
+        if: matrix.shard == 1
+        timeout-minutes: 3
+        env:
+          CADDY_VERSION: "2.11.9"
+          CADDY_SHA256: "5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb"
+        run: |
+          set -Eeuo pipefail
+          apt-get install -y --no-install-recommends nginx-light openssl ca-certificates curl
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          archive="${tmp_dir}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL \
+            "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz" \
+            -o "$archive"
+          printf '%s  %s\n' "$CADDY_SHA256" "$archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$tmp_dir" caddy
+          install -m 0755 "${tmp_dir}/caddy" /usr/local/bin/caddy
+          caddy version
+          nginx -v
+          openssl version
+
       # Run vitest unit suites once on shard 1 only — same rationale as
       # node:test. Discovery is the vitest config glob
       # `include: ["tests/**/*.test.mts"]` (see vitest.config.ts); the
@@ -356,7 +380,7 @@ jobs:
 
       # USMR 14.38b: 39 Chromium Linux baselines are tracked, including the
       # masked /vision footer. A mismatch fails the visual-regression job;
-      # visual-regression is a required status check on main; see docs/build-artifacts.md for the list.
+      # visual-regression is selected as a required status check on main (pending site-pep activation); see docs/build-artifacts.md for the list.
       - name: Run visual regression tests (compare-only)
         run: npx playwright test tests/vision-page.spec.ts tests/styling-snapshots.spec.ts --project=chromium --fail-on-flaky-tests
         env:
@@ -370,10 +394,12 @@ jobs:
           path: .build/reports/playwright/results/
           retention-days: 7
 
-  update-snapshots:
-    # USMR 14.67: write access is restricted to a manual run of trusted main.
-    # USMR 14.82 (site-pep): protected main receives snapshot updates via PRs.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+  # F-11 / F-26: isolate read-only snapshot generation (npm ci, build, Playwright)
+  # from write-scoped PR publication. Dispatching on a PR branch produces a
+  # reviewable Linux baseline artifact without granting write permissions;
+  # dispatching on refs/heads/main feeds update-snapshots below.
+  generate-snapshots:
+    if: github.event_name == 'workflow_dispatch'
     timeout-minutes: 20
     runs-on: ubuntu-latest
     container:
@@ -381,11 +407,14 @@ jobs:
     env:
       HOME: /root
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload-baselines.outputs.artifact-id }}
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
+        with:
+          persist-credentials: false
 
       - name: Trust workspace inside container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -407,10 +436,43 @@ jobs:
         env:
           VISUAL_REGRESSION: "1"
 
-      # The Playwright container does not provide the GitHub CLI.
-      - name: Install GitHub CLI
-        timeout-minutes: 3
-        run: apt-get update && apt-get install -y --no-install-recommends gh
+      - name: Upload generated baselines
+        id: upload-baselines
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: visual-regression-baselines-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tests/*-snapshots/*-chromium-linux.png
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload visual diffs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: failure()
+        with:
+          name: snapshot-update-failures
+          path: .build/reports/playwright/results/
+          retention-days: 7
+
+  update-snapshots:
+    needs: [generate-snapshots]
+    # USMR 14.67: write access is restricted to a manual run of trusted main.
+    # USMR 14.82 (site-pep): protected main receives snapshot updates via PRs.
+    # F-26: runs outside the build/Playwright container without npm ci.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
+
+      - name: Download generated baselines
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.generate-snapshots.outputs.artifact-id }}
+          path: .
 
       # USMR 14.82 (site-pep): no changes means no branch, push, or PR.
       - name: Commit updated snapshots
@@ -446,14 +508,6 @@ jobs:
           gh pr create --repo "$GH_REPO" --base main --head "$SNAPSHOT_BRANCH" \
             --title "chore(ci): update Linux visual regression snapshots" \
             --body-file "$RUNNER_TEMP/snapshot-pr.md"
-
-      - name: Upload visual diffs
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: failure()
-        with:
-          name: snapshot-update-failures
-          path: .build/reports/playwright/results/
-          retention-days: 7
 
   accessibility:
     needs: [build]

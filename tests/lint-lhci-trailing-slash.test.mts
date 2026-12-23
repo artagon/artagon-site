@@ -41,6 +41,8 @@ import { join, resolve, relative, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import type { Server } from "node:http";
+import ts from "typescript";
+import { parse as parseYaml } from "yaml";
 import { BUILD } from "../build.config.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -68,6 +70,59 @@ function assertConfig(rc: LhciConfig, routes: string[]) {
 
 function assertWorkflow(body: string) {
   expect(body).not.toContain("scripts/lhci-serve.mjs");
+  const parsed = parseYaml(body) as {
+    jobs?: {
+      lhci?: {
+        steps?: Array<{
+          name?: string;
+          run?: string;
+          uses?: string;
+          env?: Record<string, string>;
+          with?: Record<string, unknown>;
+        }>;
+      };
+    };
+  };
+  const steps = parsed.jobs?.lhci?.steps ?? [];
+  const runLhci = steps.find((s) => s.name === "Run Lighthouse CI");
+  expect(runLhci?.run).toContain(
+    "npx --no-install lhci autorun --config=lighthouserc.json --fail-on-upload-failure",
+  );
+  const startStamp = steps.find((s) =>
+    (s.run ?? "").includes("LHCI_REPORT_STARTED_AT"),
+  );
+  expect(startStamp).toBeDefined();
+  const verify = steps.find((s) => s.env?.LHCI_VERIFY_REPORTS === "1");
+  expect(verify?.run).toContain("tests/lint-lhci-trailing-slash.test.mts");
+  const upload = steps.find((s) =>
+    (s.uses ?? "").startsWith("actions/upload-artifact@"),
+  );
+  expect(upload?.with?.path).toBe(`${BUILD.reports.lhci}/`);
+}
+
+function hasActiveTrailingSlashNever(sourceText: string): boolean {
+  const sf = ts.createSourceFile(
+    "astro.config.ts",
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  let found = false;
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isPropertyAssignment(node) &&
+      ((ts.isIdentifier(node.name) && node.name.text === "trailingSlash") ||
+        (ts.isStringLiteralLike(node.name) && node.name.text === "trailingSlash")) &&
+      ts.isStringLiteralLike(node.initializer) &&
+      node.initializer.text === "never"
+    ) {
+      found = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
 }
 
 function assertRoutes(dist: string, urls: string[]) {
@@ -111,12 +166,24 @@ function assertReports(dir: string, routes: string[], notBefore = 0) {
 }
 
 describe("LHCI URLs vs astro.config trailingSlash (pt195)", () => {
-  test('astro.config.ts declares trailingSlash: "never"', () => {
+  test('astro.config.ts declares active trailingSlash: "never" (F-36)', () => {
     expect(existsSync(ASTRO_CONFIG), "astro.config.ts must exist").toBe(true);
     const body = readFileSync(ASTRO_CONFIG, "utf8");
-    expect(body, 'astro.config.ts must declare trailingSlash: "never"').toMatch(
-      /trailingSlash\s*:\s*["']never["']/,
-    );
+    expect(
+      hasActiveTrailingSlashNever(body),
+      'astro.config.ts must declare active trailingSlash: "never"',
+    ).toBe(true);
+    // Negative controls: commented-out declarations do not count.
+    expect(
+      hasActiveTrailingSlashNever(
+        'export default defineConfig({\n  // trailingSlash: "never",\n});\n',
+      ),
+    ).toBe(false);
+    expect(
+      hasActiveTrailingSlashNever(
+        'export default defineConfig({\n  /* trailingSlash: "never" */\n});\n',
+      ),
+    ).toBe(false);
   });
 
   test("lighthouserc.json non-root URLs have no trailing slash", () => {

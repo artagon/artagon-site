@@ -135,3 +135,50 @@ test.each([
   expect(contents).toEqual(initial);
   expect(writes).toEqual([]);
 });
+
+test("real BaseLayout window.__setTheme respects persist=false without overwriting localStorage (F-32)", () => {
+  const layout = readFileSync(new URL("../src/layouts/BaseLayout.astro", import.meta.url), "utf8");
+  const scripts = [...layout.matchAll(/<script is:inline>([\s\S]*?)<\/script>/g)];
+  expect(scripts).toHaveLength(2);
+  const attrs = new Map<string, string>([
+    ["data-theme", "twilight"],
+    ["data-theme-colors", JSON.stringify(THEME_COLORS)],
+  ]);
+  const storage = new Map<string, string>([["artagon.theme", "twilight"]]);
+  const setCalls: Array<[string, string]> = [];
+  const contents = ["", "", ""];
+  const metas = contents.map((_value, index) => ({
+    setAttribute: (_name: string, value: string) => {
+      contents[index] = value;
+    },
+  }));
+  const context = {
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        setCalls.push([key, value]);
+        storage.set(key, value);
+      },
+    },
+    document: {
+      documentElement: {
+        getAttribute: (name: string) => attrs.get(name) ?? null,
+        setAttribute: (name: string, value: string) => attrs.set(name, value),
+      },
+      querySelectorAll: (selector: string) =>
+        selector.startsWith("meta") ? metas : [],
+    },
+    window: { __setTheme: (_theme: string, _persist?: boolean) => {} },
+  };
+  runInNewContext(scripts[1]![1]!, context);
+
+  context.window.__setTheme("midnight", false);
+  expect(attrs.get("data-theme")).toBe("midnight");
+  expect(contents).toEqual(Array(3).fill(THEME_COLORS.midnight));
+  expect(setCalls).toEqual([]);
+  expect(storage.get("artagon.theme")).toBe("twilight");
+
+  context.window.__setTheme("midnight");
+  expect(setCalls).toEqual([["artagon.theme", "midnight"]]);
+  expect(storage.get("artagon.theme")).toBe("midnight");
+});

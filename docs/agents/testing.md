@@ -63,14 +63,24 @@ Adding a device project means updating `projects[]` in `playwright.config.ts` an
 
 ### Intentional visual changes
 
-The snapshot update job runs only on trusted main (USMR 14.82, `site-pep`):
+Snapshot generation and PR publication are split into two jobs (`F-11`, `F-26`):
+
+- **`generate-snapshots`** (`permissions: { contents: read }`, `persist-credentials: false`) runs on any `workflow_dispatch` ref inside the pinned `v1.59.1-jammy` container, builds independently, updates Linux baselines, and uploads the `visual-regression-baselines-<run_id>-<attempt>` artifact.
+- **`update-snapshots`** (`needs: [generate-snapshots]`, `if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'`, `permissions: { contents: write, pull-requests: write }`) runs outside the container without `npm ci` or build steps, downloads the artifact, and opens the baseline PR to `main`.
+
+**Preferred PR workflow (no admin bypass required):**
+
+1. Dispatch **Playwright Tests** via `workflow_dispatch` on your feature branch. `generate-snapshots` uploads the verified `v1.59.1-jammy` PNGs as an artifact without needing write permissions (`update-snapshots` skips on non-`main` refs).
+2. Download and review the `visual-regression-baselines-*` PNGs, commit them to your PR branch, and merge once all 13 required checks (including `visual-regression`) pass.
+
+**Trusted-main fallback (USMR 14.82, `site-pep`):**
 
 Prerequisite: **Allow GitHub Actions to create and approve pull requests** must be enabled in the repository's Actions settings. The coordinator verified it was enabled on 2026-10-26 (`can_approve_pull_request_reviews: true`). If PR creation fails after the branch is pushed, delete the orphan `ci/update-snapshots-<run_id>` branch, then dispatch the workflow again.
 
-1. Dispatch the **Playwright Tests** workflow on `main` after the intended visual change is available there. An intentional mismatch may require the owner's admin bypass to merge that change before regenerating baselines.
-2. When baselines change, `update-snapshots` commits them to `ci/update-snapshots-<run_id>` and opens a PR to `main`. With no snapshot changes, it creates no branch or PR.
+1. Dispatch the **Playwright Tests** workflow on `main`.
+2. When baselines change, `update-snapshots` downloads the artifact from `generate-snapshots`, commits them to `ci/update-snapshots-<run_id>`, and opens a PR to `main`. With no snapshot changes, it creates no branch or PR.
 3. Select **Approve workflows to run** in the merge box (or close and reopen the PR). GitHub documents approval-required runs for a PR opened with `GITHUB_TOKEN`; see [GITHUB_TOKEN — When GITHUB_TOKEN triggers workflow runs](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs).
-4. Review the updated baselines and merge the PR after all 13 required checks pass. A mismatch fails the required `visual-regression` check.
+4. Review the updated baselines and merge the PR after all 13 required checks pass. A mismatch fails the `visual-regression` check (selected as required pending `site-pep` activation).
 
 The owner chose PRs with zero required approvals, admin bypass, blocked force-pushes and deletions, and disabled squash merging on 2026-10-26. The coordinator applies protection after this workflow change merges; see [the branch-protection configuration](../build-artifacts.md#generator-adjacent-codeowners).
 

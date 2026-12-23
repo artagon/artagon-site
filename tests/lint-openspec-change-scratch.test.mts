@@ -9,7 +9,6 @@ import {
   readFileSync,
   rmSync,
   rmdirSync,
-  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -146,19 +145,24 @@ describe("OpenSpec change scratch is local-only (LAYOUT-13)", () => {
 
     const scratchRoot = join(changeDir, "scratch");
     const scratchRootExisted = existsSync(scratchRoot);
-    const scratchProbe = join(scratchRoot, `layout-13-probe-${process.pid}.md`);
+    let scratchProbeDir: string | undefined;
+    let scratchProbe = "";
     const fixtureRoot = mkdtempSync(join(tmpdir(), "layout13-source-scratch-"));
     const fixtureSourceRoot = join(fixtureRoot, "src");
     const fixtureScratch = join(fixtureSourceRoot, "components", "scratch");
     const clampProbe = join(fixtureScratch, "Bad.css");
 
     try {
-      if (!scratchRootExisted) mkdirSync(scratchRoot);
+      // F-31: recursive mkdir avoids EEXIST races; unique child probe dir + wx write avoid PID collisions.
+      mkdirSync(scratchRoot, { recursive: true });
+      scratchProbeDir = mkdtempSync(join(scratchRoot, "layout-13-probe-"));
+      scratchProbe = join(scratchProbeDir, "probe.md");
       mkdirSync(fixtureScratch, { recursive: true });
       const invalidCss = ".bad { width: clamp(10px, 2px + 1vw, 20px); }\n";
       writeFileSync(
         scratchProbe,
         "# Local lint probe\nStale package claim: `@astrojs/rss@0.0.1`.\n",
+        { flag: "wx" },
       );
       writeFileSync(clampProbe, invalidCss);
 
@@ -182,13 +186,15 @@ describe("OpenSpec change scratch is local-only (LAYOUT-13)", () => {
         ),
       ).toHaveLength(1);
     } finally {
-      if (existsSync(scratchProbe)) unlinkSync(scratchProbe);
-      if (
-        !scratchRootExisted &&
-        existsSync(scratchRoot) &&
-        readdirSync(scratchRoot).length === 0
-      ) {
-        rmdirSync(scratchRoot);
+      if (scratchProbeDir) {
+        rmSync(scratchProbeDir, { recursive: true, force: true });
+      }
+      if (!scratchRootExisted && existsSync(scratchRoot)) {
+        try {
+          if (readdirSync(scratchRoot).length === 0) rmdirSync(scratchRoot);
+        } catch {
+          // Another process may own or have removed scratchRoot.
+        }
       }
       rmSync(fixtureRoot, { recursive: true, force: true });
     }

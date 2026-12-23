@@ -127,28 +127,6 @@ jobs:
               labelsToAdd.add('needs-spec');
             }
 
-            if (labelsToAdd.size > 0) {
-              await github.rest.issues.addLabels({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: pr.number,
-                labels: Array.from(labelsToAdd),
-              });
-            }
-
-            if (!data.missingSpecReference) {
-              try {
-                await github.rest.issues.removeLabel({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: pr.number,
-                  name: 'needs-spec',
-                });
-              } catch (error) {
-                // Ignore if the label is not present.
-              }
-            }
-
             const criteriaLines = (data.acceptanceCriteria || []).length
               ? data.acceptanceCriteria.map((item) => `- [ ] ${item}`).join('\n')
               : '- (No acceptance criteria parsed)';
@@ -172,31 +150,70 @@ jobs:
               errorSection,
             ].join('\n');
 
-            const comments = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: pr.number,
-              per_page: 100,
-            });
+            // F-13: Fork PRs receive a read-only GITHUB_TOKEN; emit job summary
+            // without failing compliant fork PRs on HTTP 403 write calls.
+            const baseFullName = `${context.repo.owner}/${context.repo.repo}`;
+            const headFullName =
+              pr.head && pr.head.repo ? pr.head.repo.full_name : null;
+            const isForkPr =
+              Boolean(pr.head && pr.head.repo === null) ||
+              (Boolean(headFullName) && headFullName !== baseFullName);
 
-            const existing = comments.data.find((comment) =>
-              comment.user && comment.user.type === 'Bot' && comment.body.includes('## Spec Compliance Summary')
-            );
-
-            if (existing) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: existing.id,
-                body: summaryBody,
-              });
+            if (isForkPr) {
+              await core.summary
+                .addRaw(
+                  `${summaryBody}\n\n_Fork PR detected (${headFullName || 'deleted fork'}): skipped label and comment writes under read-only GITHUB_TOKEN._`,
+                )
+                .write();
             } else {
-              await github.rest.issues.createComment({
+              if (labelsToAdd.size > 0) {
+                await github.rest.issues.addLabels({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  labels: Array.from(labelsToAdd),
+                });
+              }
+
+              if (!data.missingSpecReference) {
+                try {
+                  await github.rest.issues.removeLabel({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: pr.number,
+                    name: 'needs-spec',
+                  });
+                } catch (error) {
+                  // Ignore if the label is not present.
+                }
+              }
+
+              const comments = await github.rest.issues.listComments({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: pr.number,
-                body: summaryBody,
+                per_page: 100,
               });
+
+              const existing = comments.data.find((comment) =>
+                comment.user && comment.user.type === 'Bot' && comment.body.includes('## Spec Compliance Summary')
+              );
+
+              if (existing) {
+                await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: existing.id,
+                  body: summaryBody,
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  body: summaryBody,
+                });
+              }
             }
 
             if (prType === 'implementation' && data.missingSpecReference) {

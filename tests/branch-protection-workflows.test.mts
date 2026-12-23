@@ -475,12 +475,18 @@ async function enforce(
   author: string,
   body = "",
   validSpec = false,
+  options: {
+    headRepo?: string | null;
+    rejectWrites?: boolean;
+  } = {},
 ) {
+  const forbidden = () =>
+    Promise.reject(new Error("HttpError: Resource not accessible by integration (403)"));
   const writes = {
-    addLabels: vi.fn(),
-    removeLabel: vi.fn(),
-    updateComment: vi.fn(),
-    createComment: vi.fn(),
+    addLabels: options.rejectWrites ? vi.fn(forbidden) : vi.fn(),
+    removeLabel: options.rejectWrites ? vi.fn(forbidden) : vi.fn(),
+    updateComment: options.rejectWrites ? vi.fn(forbidden) : vi.fn(),
+    createComment: options.rejectWrites ? vi.fn(forbidden) : vi.fn(),
   };
   const listComments = vi.fn().mockResolvedValue({ data: [] });
   const summary = { addRaw: vi.fn().mockReturnThis(), write: vi.fn() };
@@ -495,6 +501,8 @@ async function enforce(
       }),
     ),
   };
+  const headRepo =
+    options.headRepo === undefined ? "fixture/site" : options.headRepo;
   await runInNewContext(`(async () => {\n${script}\n})()`, {
     context: {
       actor: "dependabot[bot]",
@@ -505,6 +513,8 @@ async function enforce(
           body,
           title: "dependabot[bot]",
           labels: [{ name: "dependabot[bot]" }],
+          head: { repo: headRepo === null ? null : { full_name: headRepo } },
+          base: { repo: { full_name: "fixture/site" } },
         },
       },
       repo: { owner: "fixture", repo: "site" },
@@ -596,4 +606,55 @@ describe("Dependabot author exemption", () => {
       expect(result.writes.createComment).toHaveBeenCalledOnce();
     },
   );
+
+  test("fork PRs skip read-only token writes, emit job summary, and still enforce missing spec (F-13)", async () => {
+    const compliantFork = await enforce(
+      enforcement,
+      "contributor",
+      "- [x] Implementation",
+      true,
+      { headRepo: "contributor/site", rejectWrites: true },
+    );
+    for (const write of Object.values(compliantFork.writes))
+      expect(write).not.toHaveBeenCalled();
+    expect(compliantFork.listComments).not.toHaveBeenCalled();
+    expect(compliantFork.summary.addRaw).toHaveBeenCalledWith(
+      expect.stringContaining("Fork PR detected"),
+    );
+    expect(compliantFork.summary.write).toHaveBeenCalledOnce();
+    expect(compliantFork.setFailed).not.toHaveBeenCalled();
+
+    const missingSpecFork = await enforce(
+      enforcement,
+      "contributor",
+      "- [x] Implementation",
+      false,
+      { headRepo: "contributor/site", rejectWrites: true },
+    );
+    for (const write of Object.values(missingSpecFork.writes))
+      expect(write).not.toHaveBeenCalled();
+    expect(missingSpecFork.summary.write).toHaveBeenCalledOnce();
+    expect(missingSpecFork.setFailed).toHaveBeenCalledWith(
+      "Implementation PRs must reference a spec issue.",
+    );
+
+    const deletedFork = await enforce(
+      enforcement,
+      "contributor",
+      "- [x] Fix",
+      false,
+      { headRepo: null, rejectWrites: true },
+    );
+    for (const write of Object.values(deletedFork.writes))
+      expect(write).not.toHaveBeenCalled();
+    expect(deletedFork.setFailed).not.toHaveBeenCalled();
+
+    // Negative control: same-repo PR with 403 write failure rejects as expected.
+    await expect(
+      enforce(enforcement, "maintainer", "- [x] Implementation", true, {
+        headRepo: "fixture/site",
+        rejectWrites: true,
+      }),
+    ).rejects.toThrow(/403/);
+  });
 });

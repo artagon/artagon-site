@@ -103,15 +103,29 @@ function ignoreEntries(update: Update, name: string): Ignore[] {
   );
 }
 
-const ASTRO_PACKAGES = [
-  "astro",
-  "@astrojs/mdx",
-  "@astrojs/react",
-  "@astrojs/rss",
-  "@astrojs/sitemap",
-  "@astrojs/check",
-  "@astrojs/markdown-remark",
+const ALL_UPDATE_TYPES = [
+  "version-update:semver-major",
+  "version-update:semver-minor",
+  "version-update:semver-patch",
 ];
+
+function ignoresAllUpdateTypes(update: Update, name: string): boolean {
+  const types = new Set(
+    ignoreEntries(update, name).flatMap((entry) => entry["update-types"] ?? []),
+  );
+  return ALL_UPDATE_TYPES.every((type) => types.has(type));
+}
+
+// F-39: derive Astro packages dynamically from package.json so new @astrojs/*
+// integrations (such as @astrojs/compiler-rs) stay covered without hardcoding.
+const ASTRO_PACKAGES = [
+  ...new Set([
+    ...Object.keys(packageJson.dependencies ?? {}),
+    ...Object.keys(packageJson.devDependencies ?? {}),
+  ]),
+]
+  .filter((name) => name === "astro" || name.startsWith("@astrojs/"))
+  .sort();
 
 function withoutIgnore(update: Update, name: string): Update {
   return {
@@ -235,7 +249,7 @@ describe("Dependabot npm update policy (USMR 14.83, 14.88)", () => {
     ).toBe(false);
   });
 
-  test("retains the semver-major ignore for @playwright/test", () => {
+  test("retains the semver-major ignore and isolates container/contract-pinned tools (F-12)", () => {
     expect(hasMajorIgnore(npmUpdate, "@playwright/test")).toBe(true);
     expect(
       hasMajorIgnore(
@@ -244,5 +258,44 @@ describe("Dependabot npm update policy (USMR 14.83, 14.88)", () => {
       ),
       "removal negative control",
     ).toBe(false);
+
+    for (const pinned of [
+      "@playwright/test",
+      "@google/design.md",
+      "@ast-grep/cli",
+    ]) {
+      expect(
+        ignoresAllUpdateTypes(npmUpdate, pinned),
+        `${pinned} must ignore major, minor, and patch updates`,
+      ).toBe(true);
+      expect(
+        firstMatchingGroup(npmUpdate, pinned),
+        `${pinned} must be excluded from dev-deps`,
+      ).toBeUndefined();
+    }
+
+    expect(npmUpdate.groups?.["dev-deps"]?.["update-types"]).toEqual([
+      "minor",
+      "patch",
+    ]);
+  });
+
+  test("binds package.json @playwright/test version to every Playwright CI container tag (F-12)", () => {
+    const expectedVersion = packageJson.devDependencies?.["@playwright/test"];
+    expect(expectedVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    const playwrightWorkflow = parse(
+      readFileSync(new URL(".github/workflows/playwright.yml", root), "utf8"),
+    ) as { jobs: Record<string, { container?: { image?: string } }> };
+    const images = Object.values(playwrightWorkflow.jobs)
+      .map((job) => job.container?.image)
+      .filter((image): image is string => typeof image === "string");
+    expect(images.length).toBeGreaterThanOrEqual(5);
+    for (const image of images) {
+      expect(image).toMatch(
+        new RegExp(
+          `^mcr\\.microsoft\\.com/playwright:v${expectedVersion!.replace(/\./g, "\\.")}-jammy@sha256:[0-9a-f]{64}$`,
+        ),
+      );
+    }
   });
 });

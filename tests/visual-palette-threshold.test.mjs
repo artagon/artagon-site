@@ -82,6 +82,43 @@ function visitNodes(root, visit) {
 
 function policyConfigErrors(sourceText) {
   const source = parseTypeScript(sourceText, "playwright.config.ts");
+  const errors = [];
+
+  // F-29: verify VISUAL_SCREENSHOT_POLICY is bound by named import from
+  // ./tests/helpers/visual-screenshot-policy.ts and never shadowed locally.
+  const importedNames = new Set();
+  for (const stmt of source.statements) {
+    if (
+      ts.isImportDeclaration(stmt) &&
+      ts.isStringLiteral(stmt.moduleSpecifier) &&
+      stmt.moduleSpecifier.text ===
+        "./tests/helpers/visual-screenshot-policy.ts" &&
+      stmt.importClause?.namedBindings &&
+      ts.isNamedImports(stmt.importClause.namedBindings)
+    ) {
+      for (const spec of stmt.importClause.namedBindings.elements) {
+        const imported = spec.propertyName?.text ?? spec.name.text;
+        if (imported === "VISUAL_SCREENSHOT_POLICY") {
+          importedNames.add(spec.name.text);
+        }
+      }
+    }
+  }
+  if (importedNames.size === 0) {
+    errors.push(
+      "playwright.config.ts must import VISUAL_SCREENSHOT_POLICY from ./tests/helpers/visual-screenshot-policy.ts",
+    );
+  }
+
+  const localInitializers = variableInitializers(source);
+  for (const name of importedNames) {
+    if (localInitializers.has(name)) {
+      errors.push(
+        `playwright.config.ts must not shadow imported ${name} with a local declaration`,
+      );
+    }
+  }
+
   const exportedConfig = source.statements.find(ts.isExportAssignment);
   const configCall = exportedConfig?.expression;
   if (
@@ -90,29 +127,56 @@ function policyConfigErrors(sourceText) {
     !ts.isIdentifier(configCall.expression) ||
     configCall.expression.text !== "defineConfig"
   ) {
-    return ["playwright.config.ts default export must be a defineConfig call"];
+    errors.push(
+      "playwright.config.ts default export must be a defineConfig call",
+    );
+    return errors;
   }
 
   const config = configCall.arguments[0];
   if (!config || !ts.isObjectLiteralExpression(config)) {
-    return ["playwright.config.ts default config must be an object literal"];
+    errors.push("playwright.config.ts default config must be an object literal");
+    return errors;
   }
   const expectProperty = objectProperty(config, "expect");
   if (!expectProperty || !ts.isPropertyAssignment(expectProperty)) {
-    return ["playwright.config.ts default config must define expect"];
+    errors.push("playwright.config.ts default config must define expect");
+  } else {
+    const screenshotPolicy = objectProperty(
+      expectProperty.initializer,
+      "toHaveScreenshot",
+    );
+    if (
+      !screenshotPolicy ||
+      !ts.isPropertyAssignment(screenshotPolicy) ||
+      !ts.isIdentifier(screenshotPolicy.initializer) ||
+      !importedNames.has(screenshotPolicy.initializer.text)
+    ) {
+      errors.push(
+        "playwright.config.ts default config must set expect.toHaveScreenshot to the imported VISUAL_SCREENSHOT_POLICY",
+      );
+    }
   }
-  const screenshotPolicy = objectProperty(
-    expectProperty.initializer,
-    "toHaveScreenshot",
-  );
-  return screenshotPolicy &&
-    ts.isPropertyAssignment(screenshotPolicy) &&
-    ts.isIdentifier(screenshotPolicy.initializer) &&
-    screenshotPolicy.initializer.text === "VISUAL_SCREENSHOT_POLICY"
-    ? []
-    : [
-        "playwright.config.ts default config must set expect.toHaveScreenshot to VISUAL_SCREENSHOT_POLICY",
-      ];
+
+  // F-29: reject any project-level expect/toHaveScreenshot tolerance overrides.
+  const projectsProperty = objectProperty(config, "projects");
+  if (
+    projectsProperty &&
+    ts.isPropertyAssignment(projectsProperty) &&
+    ts.isArrayLiteralExpression(projectsProperty.initializer)
+  ) {
+    for (const element of projectsProperty.initializer.elements) {
+      if (!ts.isObjectLiteralExpression(element)) continue;
+      const projectExpect = objectProperty(element, "expect");
+      if (projectExpect) {
+        errors.push(
+          "playwright.config.ts projects[] must not override expect/toHaveScreenshot tolerances",
+        );
+      }
+    }
+  }
+
+  return errors;
 }
 
 function variableInitializers(source) {
@@ -273,10 +337,28 @@ test("screenshot specs use the global policy without per-call tolerance override
 
 test("policy guard rejects an unused config when the default export is unconfigured", () => {
   const brokenConfig = `
+    import { VISUAL_SCREENSHOT_POLICY } from "./tests/helpers/visual-screenshot-policy.ts";
     const unused = defineConfig({ expect: { toHaveScreenshot: VISUAL_SCREENSHOT_POLICY } });
     export default defineConfig({ expect: {} });
   `;
   assert.match(policyConfigErrors(brokenConfig).join("\n"), /default config/);
+});
+
+test("policy guard rejects unimported/shadowed VISUAL_SCREENSHOT_POLICY and project overrides (F-29)", () => {
+  const shadowed = `
+    const VISUAL_SCREENSHOT_POLICY = { threshold: 0.9 };
+    export default defineConfig({ expect: { toHaveScreenshot: VISUAL_SCREENSHOT_POLICY } });
+  `;
+  assert.match(policyConfigErrors(shadowed).join("\n"), /must import/);
+
+  const projectOverride = `
+    import { VISUAL_SCREENSHOT_POLICY } from "./tests/helpers/visual-screenshot-policy.ts";
+    export default defineConfig({
+      expect: { toHaveScreenshot: VISUAL_SCREENSHOT_POLICY },
+      projects: [{ name: "chromium", expect: { toHaveScreenshot: { threshold: 0.5 } } }],
+    });
+  `;
+  assert.match(policyConfigErrors(projectOverride).join("\n"), /projects\[\]/);
 });
 
 for (const option of FORBIDDEN_SCREENSHOT_OPTIONS) {

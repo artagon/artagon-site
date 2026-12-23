@@ -138,20 +138,80 @@ afterEach(() => {
 });
 
 describe("browser CI routing", () => {
-  test("comparison is read-only; only trusted dispatch can update snapshots", () => {
+  function evalUpdateCondition(
+    expr: string,
+    event_name: string,
+    ref: string,
+  ): boolean {
+    return Boolean(
+      runInNewContext(expr, {
+        github: { event_name, ref },
+      }),
+    );
+  }
+
+  test("comparison is read-only; snapshot generation and trusted-main PR publication are isolated (F-14, F-15, F-26)", () => {
     const compare = playwright.jobs["visual-regression"]!;
     expect(compare["continue-on-error"]).toBeUndefined();
-    expect(compare.permissions?.contents).toBe("read");
+    expect(compare.permissions).toEqual({ contents: "read" });
     expect(compare.if).toContain("!= 'workflow_dispatch'");
     expect(step("Checkout code", compare).with?.["persist-credentials"]).toBe(
       false,
     );
-    const update = playwright.jobs["update-snapshots"]!;
-    expect(update.if).toContain("== 'workflow_dispatch'");
-    expect(update.if).toContain("refs/heads/main");
-    expect(update.permissions?.contents).toBe("write");
+
+    const generate = playwright.jobs["generate-snapshots"]!;
+    expect(generate.if).toBe("github.event_name == 'workflow_dispatch'");
+    expect(generate.permissions).toEqual({ contents: "read" });
+    expect(step("Checkout code", generate).with?.["persist-credentials"]).toBe(
+      false,
+    );
     expect(compare.container?.image).toBeTruthy();
-    expect(update.container?.image).toBe(compare.container?.image);
+    expect(generate.container?.image).toBe(compare.container?.image);
+
+    const update = playwright.jobs["update-snapshots"]!;
+    expect(update.needs).toEqual(["generate-snapshots"]);
+    expect(update.permissions).toEqual({
+      contents: "write",
+      "pull-requests": "write",
+    });
+    // F-26: write-scoped publication job must not run npm ci, build, or Playwright.
+    expect(update.container).toBeUndefined();
+    for (const item of update.steps) {
+      expect(item.run ?? "").not.toMatch(/\b(npm\s+ci|npm\s+run\s+build|playwright\s+test)\b/);
+    }
+    const downloadBaselines = step("Download generated baselines", update);
+    expect(downloadBaselines.with?.["artifact-ids"]).toBe(
+      "${{ needs.generate-snapshots.outputs.artifact-id }}",
+    );
+
+    // F-14: evaluate the full `if` expression across events/refs and reject `||`.
+    const matrix: Array<[string, string, boolean]> = [
+      ["pull_request", "refs/pull/1/merge", false],
+      ["push", "refs/heads/main", false],
+      ["workflow_dispatch", "refs/heads/feature", false],
+      ["workflow_dispatch", "refs/heads/main", true],
+    ];
+    for (const [event, ref, expected] of matrix) {
+      expect(
+        evalUpdateCondition(update.if!, event, ref),
+        `${event} @ ${ref}`,
+      ).toBe(expected);
+    }
+    const brokenOrIf = update.if!.replace("&&", "||");
+    expect(brokenOrIf).not.toBe(update.if);
+    expect(
+      matrix.every(
+        ([event, ref, expected]) =>
+          evalUpdateCondition(brokenOrIf, event, ref) === expected,
+      ),
+      "mutating && to || must fail the matrix",
+    ).toBe(false);
+
+    // F-15: independently assert both visual specs, Chromium project, and VISUAL_REGRESSION=1 on both jobs.
+    const requiredSpecs = [
+      "tests/vision-page.spec.ts",
+      "tests/styling-snapshots.spec.ts",
+    ];
     const comparison = step(
       "Run visual regression tests (compare-only)",
       compare,
@@ -160,15 +220,27 @@ describe("browser CI routing", () => {
     expect(comparison.env?.VISUAL_REGRESSION).toBe("1");
     const compareCommand = comparison.run!;
     expect(compareCommand).toContain("--fail-on-flaky-tests");
-    expect(comparison.run?.match(/--project=\S+/g)).toEqual([
+    for (const spec of requiredSpecs) expect(compareCommand).toContain(spec);
+    expect(compareCommand.match(/--project=\S+/g)).toEqual([
       "--project=chromium",
     ]);
+
     const diffUpload = step("Upload visual diffs", compare);
     expect(["failure()", "always()"]).toContain(diffUpload.if);
-    const updateCommand = step(
+
+    const updateStep = step(
       "Run visual regression tests (update snapshots)",
-      update,
-    ).run!;
+      generate,
+    );
+    expect(updateStep["continue-on-error"]).toBeUndefined();
+    expect(updateStep.env?.VISUAL_REGRESSION).toBe("1");
+    const updateCommand = updateStep.run!;
+    for (const spec of requiredSpecs) expect(updateCommand).toContain(spec);
+    expect(updateCommand).toContain("--update-snapshots");
+    expect(updateCommand).not.toContain("--fail-on-flaky-tests");
+    expect(updateCommand.match(/--project=\S+/g)).toEqual([
+      "--project=chromium",
+    ]);
     const compareCommandWithoutFlakyOption = compareCommand.replace(
       " --fail-on-flaky-tests",
       "",
@@ -176,10 +248,26 @@ describe("browser CI routing", () => {
     expect(updateCommand).toBe(
       `${compareCommandWithoutFlakyOption} --update-snapshots`,
     );
-    expect(updateCommand).not.toContain("--fail-on-flaky-tests");
-    expect(updateCommand.match(/--project=\S+/g)).toEqual([
-      "--project=chromium",
-    ]);
+  });
+
+  test("provisions digest-verified Caddy, nginx, and openssl on shard 1 before Vitest (F-16)", () => {
+    const job = playwright.jobs.test!;
+    const stepNames = job.steps.map(({ name }) => name);
+    const installServerIndex = stepNames.indexOf(
+      "Install server-sample binaries for Vitest (shard 1 only)",
+    );
+    const vitestIndex = stepNames.indexOf("Run vitest suites (shard 1 only)");
+    const installServer = step(
+      "Install server-sample binaries for Vitest (shard 1 only)",
+      job,
+    );
+    expect(installServer.if).toBe("matrix.shard == 1");
+    expect(installServer.run).toContain("nginx-light");
+    expect(installServer.run).toContain("openssl");
+    expect(installServer.run).toContain("sha256sum -c");
+    expect(installServer.env?.CADDY_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    expect(installServerIndex).toBeGreaterThanOrEqual(0);
+    expect(vitestIndex).toBeGreaterThan(installServerIndex);
   });
 
   test("the dedicated a11y job selects the axe and a11y files", () => {
@@ -319,9 +407,9 @@ describe("same-run build artifact routing", () => {
     },
   );
 
-  test("trusted snapshot updates, deployment and Lighthouse keep independent builds", () => {
+  test("trusted snapshot generation, deployment and Lighthouse keep independent builds", () => {
     for (const job of [
-      playwright.jobs["update-snapshots"]!,
+      playwright.jobs["generate-snapshots"]!,
       deploy.jobs.build!,
       workflow("lighthouse").jobs.lhci!,
     ]) {
@@ -331,8 +419,16 @@ describe("same-run build artifact routing", () => {
         false,
       );
     }
-    expect(playwright.jobs["update-snapshots"]!.if).toContain(
-      "refs/heads/main",
+    expect(playwright.jobs["update-snapshots"]!.needs).toEqual([
+      "generate-snapshots",
+    ]);
+    expect(
+      playwright.jobs["update-snapshots"]!.steps.some(
+        ({ name }) => name === "Download built site",
+      ),
+    ).toBe(false);
+    expect(playwright.jobs["update-snapshots"]!.if).toBe(
+      "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
     );
   });
 });
