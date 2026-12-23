@@ -1,6 +1,6 @@
 ---
 name: artagon-docs-authoring
-description: How artagon-site writes long-form technical content: writing posts, MDX pages, docs, code samples, diagrams and standards references. Use when creating or editing MDX under src/content/, a /writing post, a docs page, or any page with code samples or protocol diagrams. Pair with artagon-authz-content-review for anything that states an identity or authorization fact.
+description: "How artagon-site writes long-form technical content: writing posts, MDX pages, docs, code samples, diagrams and standards references. Use when creating or editing MDX under src/content/, a /writing post, a docs page, or any page with code samples or protocol diagrams. Pair with artagon-authz-content-review for anything that states an identity or authorization fact."
 ---
 
 # Artagon docs and long-form authoring

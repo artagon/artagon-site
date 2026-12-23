@@ -153,10 +153,10 @@ test -f playwright.config.ts || test -f playwright.config.js
 npx --no-install playwright --version
 ```
 
-If there is no Playwright install, bootstrap one and let the user pick the defaults:
+If dependencies are not yet installed in this repo, install the locked `@playwright/test` and `@playwright/cli` packages from `package-lock.json` (never run unpinned `npm init playwright`):
 
 ```bash
-npm init playwright@latest
+npm ci
 ```
 
 ### 1.2 Prerequisite: seed test

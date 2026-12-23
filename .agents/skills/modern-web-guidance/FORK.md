@@ -18,13 +18,11 @@ commit recorded in `skills-lock.json` (`skills["modern-web-guidance"].commit`). 
    `fit-text-to-container`, `gradient-borders`, `line-drawing-animation`, `slider-tooltip`) are not
    in the vendored set; `SKILL.md` tells agents to proceed without them.
 3. **Not vendored:** the upstream `chrome-extensions` skill, plugin manifests, and the npm CLI.
+4. **Unpinned moving-tag CDN polyfill imports removed in `guides/`.** Replaced the 14 moving-tag CDN `import("https://unpkg.com/...")` / `jsdelivr` snippets with local-bundler notes so no vendored guide contains moving version tags or third-party script origins that violate CSP/SRI.
 
 ## Remaining reviewed network references
 
-Some guides show code samples that import a polyfill from a CDN on a moving version tag. They are
-sample code for a site, not instructions to the agent, and they are listed file by file in
-`skills-lock.json` under `acknowledged`. `SKILL.md` forbids copying them into artagon-site, whose CSP
-and SRI postbuild gates reject third-party script origins anyway.
+A few guides still mention package-manager installation commands in sample blocks; they are listed line by line in `skills-lock.json` under `acknowledged` because adding a dependency is a reviewed `package.json` change, never run from a skill. Moving version tags are never acknowledged.
 
 ## Re-vendoring
 

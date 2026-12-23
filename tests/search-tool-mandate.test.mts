@@ -35,6 +35,7 @@ import { join } from "node:path";
 const ROOT = new URL("..", import.meta.url).pathname;
 
 type Settings = {
+  disableSkillShellExecution?: boolean;
   enabledMcpjsonServers?: string[];
   permissions?: { allow?: string[]; ask?: string[]; deny?: string[] };
 };
@@ -186,10 +187,19 @@ describe("Claude Code permissions (USMR 14.85)", () => {
     expect(decide("rtk ripwire .")).toBe("allow");
   });
 
-  test("documents why whole-text globs do not normalize short flags", () => {
+  test("disables Claude Code load-time skill shell execution (F-05)", () => {
+    expect(settings.disableSkillShellExecution).toBe(true);
+  });
+
+  test("documents why whole-text globs do not normalize short flags or quote-splitting (F-09)", () => {
     const narrow = { ask: ["Bash(rtk rg * -z*)"] };
     expect(decide("rtk rg -n -z token .", narrow)).toBe("ask");
     expect(decide("rtk rg -nz token .", narrow)).toBe("default");
+    // Quote-splitting omits literal `--pre` from raw text matching and needs the planned hook.
+    expect(decide('rtk rg --p"r"e=./decode.sh token .')).toBe("allow");
+    expect(
+      readFileSync(join(ROOT, "docs/agents/code-intelligence.md"), "utf8"),
+    ).toContain("quote-splitting");
     // Broadening '*' across the cluster also matches unrelated argument text.
     const broad = { ask: ["Bash(rtk rg *-*z*)"] };
     expect(decide("rtk rg -n zebra .", broad)).toBe("ask");
@@ -404,22 +414,132 @@ function citedPaths(name: string): string[] {
   return [...inProse, ...inCommands].map(([, path = ""]) => path);
 }
 
-// Concrete pre-approved examples run with the real tool: a permission label
-// says nothing about whether a command works. Skipped: placeholders, the
-// verbs whose exit code depends on the working tree or the machine, and the
-// index build, which writes .tgrep/.
+// Concrete pre-approved examples run directly via spawnSync (never `sh -c`)
+// with a minimal allowlisted environment and strict read-only argument grammar.
 const PLACEHOLDER = /<[a-z-]+>|\bSYM\b|=A,B\b|\boldCall\b/;
 const NOT_RUN = /--quality-delta|--doctor|\btgrep index\b/;
 // Agents run these through rtk on their own PATH, which reaches the global
 // tools. npx puts the pinned ast-grep 0.42.1 first, and it parses Astro
 // self-closing tags differently, so drop node_modules/.bin from PATH.
-const SMOKE_ENV = {
-  ...process.env,
+const ALLOWED_SMOKE_ENV_KEYS = [
+  "HOME",
+  "TMPDIR",
+  "LANG",
+  "LC_ALL",
+  "TERM",
+  "USER",
+] as const;
+const SMOKE_ENV: NodeJS.ProcessEnv = {
   PATH: (process.env.PATH ?? "")
     .split(":")
     .filter((dir) => !/\/node_modules\/\.bin$/.test(dir))
     .join(":"),
 };
+for (const key of ALLOWED_SMOKE_ENV_KEYS) {
+  if (process.env[key] !== undefined) SMOKE_ENV[key] = process.env[key];
+}
+
+const ALLOWED_SMOKE_BINS = new Set(["rg", "tgrep", "ripwire", "ast-grep"]);
+const UNQUOTED_FORBIDDEN = /[;|&<>`$()\\\n\r\t*?[\]{}!~]/;
+const DOUBLE_QUOTED_FORBIDDEN = /[`$\\!]/;
+const DANGEROUS_ARGS: Record<string, (arg: string) => boolean> = {
+  rg: (a) =>
+    a === "--pre" ||
+    a.startsWith("--pre=") ||
+    a === "--hostname-bin" ||
+    a.startsWith("--hostname-bin=") ||
+    a === "--search-zip" ||
+    /^-[A-Za-z]*z[A-Za-z]*$/.test(a),
+  tgrep: (a) =>
+    a === "index" ||
+    a === "serve" ||
+    a === "--index-path" ||
+    a.startsWith("--index-path="),
+  "ast-grep": (a) =>
+    a === "--update-all" ||
+    a === "--interactive" ||
+    a === "--custom-languages" ||
+    a.startsWith("--custom-languages=") ||
+    a === "--config" ||
+    a.startsWith("--config=") ||
+    /^-[A-Za-z]*[Uic][A-Za-z]*$/.test(a),
+  ripwire: (a) =>
+    /^--(run-trace|note-add|index-out|export|pin-census|listen|mcp|allow-remote-edits|replace-symbol-body|insert-before-symbol|insert-after-symbol|edit-plan|quality-baseline|quality-delta|quality-ack|baseline|html|cache)(=|$)/.test(
+      a,
+    ),
+};
+
+function parseSmokeCommand(
+  command: string,
+  rules: PrefixRule[],
+): { ok: true; bin: string; args: string[] } | { ok: false; error: string } {
+  if (!command.startsWith("rtk ")) {
+    return { ok: false, error: `smoke command must start with "rtk ": ${command}` };
+  }
+  if (decide(command) !== "allow" || codexDecision(rules, command) !== "none") {
+    return { ok: false, error: `smoke command is not pre-approved: ${command}` };
+  }
+  const rest = command.slice(4).trim();
+  const tokens: string[] = [];
+  let i = 0;
+  while (i < rest.length) {
+    while (i < rest.length && rest[i] === " ") i++;
+    if (i >= rest.length) break;
+    let tok = "";
+    let sawQuote = false;
+    let sawEqualsBeforeQuote = false;
+    const startsDash = rest[i] === "-";
+    while (i < rest.length && rest[i] !== " ") {
+      const ch = rest[i];
+      if (ch === "'" || ch === '"') {
+        if (startsDash && !sawEqualsBeforeQuote) {
+          return { ok: false, error: `quote-split flag rejected: ${command}` };
+        }
+        sawQuote = true;
+        const quote = ch;
+        i++;
+        let closed = false;
+        while (i < rest.length) {
+          if (rest[i] === quote) {
+            closed = true;
+            i++;
+            break;
+          }
+          if (quote === '"' && DOUBLE_QUOTED_FORBIDDEN.test(rest[i])) {
+            return {
+              ok: false,
+              error: `forbidden double-quoted expansion char in: ${command}`,
+            };
+          }
+          tok += rest[i++];
+        }
+        if (!closed) {
+          return { ok: false, error: `unclosed quote in: ${command}` };
+        }
+      } else {
+        if (UNQUOTED_FORBIDDEN.test(ch)) {
+          return {
+            ok: false,
+            error: `forbidden shell metacharacter "${ch}" in: ${command}`,
+          };
+        }
+        if (ch === "=" && !sawQuote) sawEqualsBeforeQuote = true;
+        tok += ch;
+        i++;
+      }
+    }
+    tokens.push(tok);
+  }
+  const [bin = "", ...args] = tokens;
+  if (!ALLOWED_SMOKE_BINS.has(bin)) {
+    return { ok: false, error: `disallowed smoke binary "${bin}"` };
+  }
+  const badArg = args.find((a) => DANGEROUS_ARGS[bin]?.(a));
+  if (badArg) {
+    return { ok: false, error: `disallowed flag "${badArg}" for ${bin}` };
+  }
+  return { ok: true, bin, args };
+}
 const installed = new Map<string, boolean>();
 
 function hasTool(tool: string): boolean {
@@ -521,16 +641,37 @@ describe("search-tool skills (USMR 14.86)", () => {
     expect(smoke.length).toBeGreaterThan(15);
   });
 
+  test("smoke grammar rejects shell injection, quote-split flags, and disallowed binaries without executing (F-10)", () => {
+    for (const bad of [
+      "rtk rg -n safeJsonLd src; touch /tmp/pwn",
+      "rtk rg -n $(id) src",
+      "rtk rg -n `id` src",
+      "rtk rg -n safeJsonLd src | cat",
+      'rtk rg --p"r"e=./evil.sh safeJsonLd src',
+      "rtk rg -nz safeJsonLd src",
+      "rtk tgrep index .",
+      "rtk sh -c 'echo hi'",
+      "rg -n safeJsonLd src",
+    ]) {
+      expect(parseSmokeCommand(bad, rules).ok, bad).toBe(false);
+    }
+    expect(SMOKE_ENV.GH_TOKEN).toBeUndefined();
+    expect(SMOKE_ENV.GITHUB_TOKEN).toBeUndefined();
+  });
+
   for (const { skill, command } of smoke) {
-    const shell = command.replace(/^rtk /, "");
-    const tool = shell.split(" ")[0] ?? "";
-    test.skipIf(!hasTool(tool))(
+    const parsed = parseSmokeCommand(command, rules);
+    const tool = parsed.ok ? parsed.bin : "";
+    test.skipIf(parsed.ok && !hasTool(tool))(
       `${skill} example runs: ${command}`,
       () => {
-        const result = spawnSync("sh", ["-c", shell], {
+        expect(parsed.ok, parsed.ok ? "" : parsed.error).toBe(true);
+        if (!parsed.ok) return;
+        const result = spawnSync(parsed.bin, parsed.args, {
           cwd: ROOT,
           encoding: "utf8",
           env: SMOKE_ENV,
+          shell: false,
         });
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout.length, "no output").toBeGreaterThan(0);

@@ -88,7 +88,7 @@ Without a bundler, import from a CDN inside a `<script type="module">`:
 ```html
 <script type="module">
   if (!("popover" in HTMLElement.prototype)) {
-    import("https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js");
+    // Pin and bundle @oddbird/popover-polyfill via package.json; do not load unpinned CDN scripts (CSP/SRI).
   }
 </script>
 ```

@@ -208,7 +208,7 @@ Without a bundler, import from a CDN inside a `<script type="module">`:
 ```html
 <script type="module">
   if (!("popover" in HTMLElement.prototype)) {
-    import("https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js");
+    // Pin and bundle @oddbird/popover-polyfill via package.json; do not load unpinned CDN scripts (CSP/SRI).
   }
 </script>
 ```
@@ -241,7 +241,7 @@ Interest invokers must be conditionally polyfilled using the `interestfor` polyf
 <script type="module">
   if (!HTMLButtonElement.prototype.hasOwnProperty("interestForElement")) {
     // CDN link only used for example, prefer bundling.
-    await import("https://unpkg.com/interestfor@latest");
+    // Pin and bundle interestfor via package.json; do not load unpinned CDN scripts (CSP/SRI).
   }
 </script>
 ```

@@ -65,11 +65,19 @@ analyze_html() {
   done < <(grep -noE 'http://[^"'\''[:space:]>]*' "$file" || true)
 }
 
-# Process substitution keeps arrays in main shell (fixes v1 subshell bug)
+# Process substitution keeps arrays in main shell (fixes v1 subshell bug).
+# Propagate find errors explicitly via an unambiguous non-HTML sentinel so
+# partial directory scans never emit success: true (bash 3.2+ portable).
 if [ -d "$TARGET" ]; then
+  find_failed=0
   while IFS= read -r -d '' file; do
+    if [ "$file" = "__FIND_FAILED__" ]; then
+      find_failed=1
+      break
+    fi
     analyze_html "$file"
-  done < <(find "$TARGET" \( -name "*.html" -o -name "*.htm" \) -print0)
+  done < <(find "$TARGET" \( -name "*.html" -o -name "*.htm" \) -print0 || printf '__FIND_FAILED__\0')
+  [ "$find_failed" -eq 0 ] || fail "scan_failed" "Failed to traverse target directory: $TARGET" "Check directory permissions and symlinks"
 elif [ -f "$TARGET" ]; then
   analyze_html "$TARGET"
 else

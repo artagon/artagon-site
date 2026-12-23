@@ -23,12 +23,13 @@ import {
   mkdtempSync,
   readdirSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 
@@ -86,6 +87,67 @@ function trackedUnder(dir: string): boolean {
   return git(["ls-files", "--", dir]) !== "";
 }
 
+const IGNORED_NESTED_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".build",
+  ".astro",
+  ".ntm",
+  ".tgrep",
+  "dist",
+]);
+const NESTED_SKILL_PARENTS = new Set([".agents", ".claude", ".codex", ".gemini"]);
+
+function lstatOrNull(path: string) {
+  try {
+    return lstatSync(path);
+  } catch {
+    return null;
+  }
+}
+
+function findNestedSkillTrees(dir: string, root: string): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const abs = join(dir, entry.name);
+    const rel = relative(root, abs).split(sep).join("/");
+    if (
+      rel === ".agents/skills" ||
+      rel === ".claude/skills" ||
+      FORBIDDEN_DIRS.some((d) => d.dir === rel)
+    ) {
+      continue;
+    }
+    if (dir === root && IGNORED_NESTED_DIRS.has(entry.name)) continue;
+    if (entry.isSymbolicLink()) {
+      const parent = dirname(rel).split("/").pop() ?? "";
+      if (
+        rel.includes("/") &&
+        entry.name === "skills" &&
+        NESTED_SKILL_PARENTS.has(parent)
+      ) {
+        found.push(`${rel} is a nested skill tree outside .agents/skills`);
+      }
+      continue;
+    }
+    if (entry.isDirectory()) {
+      const parent = dirname(rel).split("/").pop() ?? "";
+      if (
+        rel.includes("/") &&
+        entry.name === "skills" &&
+        NESTED_SKILL_PARENTS.has(parent)
+      ) {
+        found.push(`${rel} is a nested skill tree outside .agents/skills`);
+        continue;
+      }
+      found.push(...findNestedSkillTrees(abs, root));
+    } else if (entry.isFile() && /^skill\.md$/i.test(entry.name)) {
+      found.push(`${rel} is a SKILL.md outside .agents/skills`);
+    }
+  }
+  return found;
+}
+
 function layoutProblems(
   root: string,
   present: (dir: string) => boolean = (dir) => existsSync(join(root, dir)),
@@ -97,33 +159,45 @@ function layoutProblems(
     }
   }
 
+  for (const rel of [".agents", ".agents/skills", ".claude", ".claude/skills"]) {
+    const st = lstatOrNull(join(root, rel));
+    if (st?.isSymbolicLink()) {
+      problems.push(`${rel} must be a real directory, not a link`);
+    }
+  }
+
   const agentsDir = join(root, ".agents", "skills");
+  const agentsSt = lstatOrNull(agentsDir);
   const skills = new Set<string>();
-  for (const entry of readdirSync(agentsDir, { withFileTypes: true })) {
-    const path = `.agents/skills/${entry.name}`;
-    // Hidden entries such as .DS_Store are not skills.
-    if (entry.name.startsWith(".")) continue;
-    if (entry.name.startsWith("source-command-")) {
-      problems.push(`${path} is a converted command copy; delete it`);
-    } else if (entry.isSymbolicLink()) {
-      problems.push(`${path} must be a real directory, not a link`);
-    } else if (entry.isDirectory()) {
-      if (existsSync(join(agentsDir, entry.name, "SKILL.md"))) {
-        skills.add(entry.name);
-      } else {
-        problems.push(`${path} has no SKILL.md`);
-      }
-      for (const link of linksInside(join(agentsDir, entry.name), path)) {
-        problems.push(`${link} is a link; .agents/skills holds real files`);
+  if (agentsSt && !agentsSt.isSymbolicLink() && agentsSt.isDirectory()) {
+    for (const entry of readdirSync(agentsDir, { withFileTypes: true })) {
+      const path = `.agents/skills/${entry.name}`;
+      // Hidden entries such as .DS_Store are not skills.
+      if (entry.name.startsWith(".")) continue;
+      if (entry.name.startsWith("source-command-")) {
+        problems.push(`${path} is a converted command copy; delete it`);
+      } else if (entry.isSymbolicLink()) {
+        problems.push(`${path} must be a real directory, not a link`);
+      } else if (entry.isDirectory()) {
+        if (existsSync(join(agentsDir, entry.name, "SKILL.md"))) {
+          skills.add(entry.name);
+        } else {
+          problems.push(`${path} has no SKILL.md`);
+        }
+        for (const link of linksInside(join(agentsDir, entry.name), path)) {
+          problems.push(`${link} is a link; .agents/skills holds real files`);
+        }
       }
     }
   }
 
   const claudeDir = join(root, ".claude", "skills");
+  const claudeSt = lstatOrNull(claudeDir);
   const linked = new Set<string>();
-  const claudeEntries = existsSync(claudeDir)
-    ? readdirSync(claudeDir, { withFileTypes: true })
-    : [];
+  const claudeEntries =
+    claudeSt && !claudeSt.isSymbolicLink() && claudeSt.isDirectory()
+      ? readdirSync(claudeDir, { withFileTypes: true })
+      : [];
   for (const entry of claudeEntries) {
     const path = `.claude/skills/${entry.name}`;
     if (entry.name.startsWith(".")) continue;
@@ -131,21 +205,38 @@ function layoutProblems(
       problems.push(`${path} must be a link into .agents/skills, not a copy`);
       continue;
     }
-    const target = readlinkSync(join(claudeDir, entry.name));
+    const linkAbs = join(claudeDir, entry.name);
+    const target = readlinkSync(linkAbs);
     const expected = `../../.agents/skills/${entry.name}`;
     if (target !== expected) {
       problems.push(`${path} links to ${target}; expected ${expected}`);
     } else if (!skills.has(entry.name)) {
       problems.push(`${path} links to a skill missing from .agents/skills`);
     } else {
-      linked.add(entry.name);
+      let resolvedMatches = false;
+      try {
+        resolvedMatches =
+          realpathSync(linkAbs) === realpathSync(join(agentsDir, entry.name));
+      } catch {
+        resolvedMatches = false;
+      }
+      if (!resolvedMatches) {
+        problems.push(
+          `${path} realpath does not resolve to .agents/skills/${entry.name}`,
+        );
+      } else {
+        linked.add(entry.name);
+      }
     }
   }
-  for (const name of skills) {
-    if (!linked.has(name)) {
-      problems.push(`.claude/skills/${name} link is missing`);
+  if (!claudeSt?.isSymbolicLink()) {
+    for (const name of skills) {
+      if (!linked.has(name)) {
+        problems.push(`.claude/skills/${name} link is missing`);
+      }
     }
   }
+  problems.push(...findNestedSkillTrees(root, root));
   return problems;
 }
 
@@ -270,6 +361,26 @@ describe("project skills layout (USMR 14.84)", () => {
       "a Copilot copy",
       (root) => mkdirSync(join(root, ".github", "skills"), { recursive: true }),
       ".github/skills must not exist",
+    ],
+    [
+      "a symlinked .claude/skills root",
+      (root) => {
+        rmSync(join(root, ".claude", "skills"), { recursive: true, force: true });
+        symlinkSync(
+          join(root, ".agents", "skills"),
+          join(root, ".claude", "skills"),
+        );
+      },
+      ".claude/skills must be a real directory, not a link",
+    ],
+    [
+      "a nested .claude/skills tree",
+      (root) => {
+        const dir = join(root, "packages", "sub", ".claude", "skills", "evil");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "SKILL.md"), "---\nname: evil\n---\n", "utf8");
+      },
+      "packages/sub/.claude/skills is a nested skill tree",
     ],
   ])("rejects %s", (_label, mutate, expected) => {
     withFixture((root) => {

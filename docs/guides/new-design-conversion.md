@@ -43,26 +43,13 @@ contract has not changed) **allows ONLY:**
 
 This conversion depends on agent skills + a CLI tool from the design.md ecosystem.
 
-### Install skills (once per machine, or when refreshing)
+### Install or refresh skills (reviewed-commit vendoring)
 
-The `skills` CLI is the canonical installer. It writes skills to `.agents/skills/<name>/SKILL.md` and symlinks them into `.claude/skills/<name>` so Claude Code surfaces them alongside other project skills. Keep only those relative links in `.claude/skills/`; delete any copies the CLI writes to `.codex/skills/` or `.gemini/skills/` (see `.agents/skills/README.md`).
+Do not run `npx skills add` or unpinned upstream installers — they bypass file-level review and overwrite `skills-lock.json`. Follow the reviewed-commit vendoring procedure in `docs/agents/skills-supply-chain.md`:
 
-```bash
-# Install the 3 applicable skills from google-labs-code/design.md (publishes via .agents/skills directory).
-# `ink` is not-applicable (terminal UI) per .agents/AGENT_MANIFEST.yaml.
-for s in agent-dx-cli-scale tdd typed-service-contracts; do
-  npx skills add google-labs-code/design.md --skill "$s" \
-    -a claude-code -a codex -a gemini-cli -y
-done
-
-# Install design-md from stitch-skills (separate repo)
-npx skills add google-labs-code/stitch-skills --skill design-md \
-  -a claude-code -a codex -a gemini-cli -y
-```
-
-After install, the `skills` CLI writes `skills-lock.json` at the repo root with content-addressed hashes. Commit it.
-
-To refresh from upstream: re-run the same command — the lockfile reconciles.
+1. Clone the upstream repository (`google-labs-code/design.md` or `google-labs-code/stitch-skills`) at a pinned commit into a scratch directory outside this repo (`ink` stays uninstalled per `.agents/AGENT_MANIFEST.yaml`).
+2. Review every file before copying into `.agents/skills/<name>/` and keep relative symlinks in `.claude/skills/<name>` (`../../.agents/skills/<name>`). Do not commit `.codex/skills/` or `.gemini/skills/`.
+3. Record the reviewed commit, license, execution/network classes, and per-file SHA-256 hashes in `skills-lock.json`, then verify with `npm run verify:skills` and `npm run test:vitest -- tests/lint-skills-layout.test.mts`.
 
 ### Install the design.md CLI tool (npm)
 
@@ -164,7 +151,7 @@ These React components contain hooks that DO NOT translate directly to Astro sta
 
 ### Build + tooling
 
-- Astro 6 (per `package.json` `"astro": "6.2.1"`), build via `npm run build` (NOT bun — `package-lock.json` is canonical).
+- Astro 7 (per `package.json` `"astro": "7.4.5"` — check `npm run verify:stack` for live pins), build via `npm run build` (NOT bun — `package-lock.json` is canonical).
 - `@google/design.md@0.1.1` installed — use `npx design.md lint DESIGN.md` after any DESIGN.md edit.
 
 ### CSS budgets

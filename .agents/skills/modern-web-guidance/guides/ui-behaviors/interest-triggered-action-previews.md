@@ -63,7 +63,7 @@ Interest invokers must be conditionally polyfilled using the `interestfor` polyf
 <script type="module">
   if (!HTMLButtonElement.prototype.hasOwnProperty("interestForElement")) {
     // CDN link only used for example, prefer bundling.
-    await import("https://unpkg.com/interestfor@latest");
+    // Pin and bundle interestfor via package.json; do not load unpinned CDN scripts (CSP/SRI).
   }
 </script>
 ```

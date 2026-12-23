@@ -2,7 +2,7 @@
 /**
  * verify-stack.mjs — stack-contract gate behind the artagon-stack-guard skill.
  *
- * OpenSpec: add-agent-skills-supply-chain (task 3.2). Prints the installed
+ * OpenSpec: add-agent-skills-supply-chain (task 3.2). Prints the pinned
  * stack (from package.json, package-lock.json and .nvmrc) and fails on
  * patterns the stack contract forbids: APIs Astro removed, and Tailwind or
  * Starlight adoption that has not gone through OpenSpec (ADR 0001;
@@ -20,10 +20,12 @@
  *   2 — usage or IO error (bad flag, unreadable or malformed package.json)
  */
 
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { argv, exit, stderr, stdout } from "node:process";
+
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 const SCANNED_EXT = /\.(astro|mdx?|ts|tsx|mts|js|mjs|jsx|css)$/;
 
@@ -71,57 +73,80 @@ function parseArgs(args) {
     if (a === "--json") opts.json = true;
     else if (a === "--root") {
       const v = args[++i];
-      if (!v) return { ok: false, error: "--root needs a path" };
+      if (!v || v.startsWith("-"))
+        return { ok: false, error: "--root needs a path" };
       opts.root = v;
-    } else if (a.startsWith("--root=")) opts.root = a.slice("--root=".length);
-    else return { ok: false, error: `unknown argument: ${a}` };
+    } else if (a.startsWith("--root=")) {
+      const v = a.slice("--root=".length);
+      if (!v || v.startsWith("-"))
+        return { ok: false, error: "--root needs a path" };
+      opts.root = v;
+    } else return { ok: false, error: `unknown argument: ${a}` };
   }
   return { ok: true, value: opts };
 }
 
-function readJson(path) {
+function readJsonObject(path) {
   try {
-    return { ok: true, value: JSON.parse(readFileSync(path, "utf8")) };
+    const parsed = JSON.parse(readFileSync(path, "utf8"));
+    if (!isObj(parsed)) {
+      return { ok: false, error: `${path}: expected a JSON object` };
+    }
+    return { ok: true, value: parsed };
   } catch (e) {
     return { ok: false, error: `${path}: ${e.message}` };
   }
 }
 
-function walk(dir) {
+function walk(dir, root, findings) {
   if (!existsSync(dir)) return [];
   const out = [];
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, ent.name);
-    if (ent.isDirectory()) out.push(...walk(p));
-    else if (ent.isFile() && SCANNED_EXT.test(ent.name)) out.push(p);
+    if (ent.isSymbolicLink()) {
+      findings.push({
+        where: relative(root, p).split(sep).join("/"),
+        code: "symlink",
+        detail: "symlinks are not allowed inside scanned stack directories",
+      });
+    } else if (ent.isDirectory()) {
+      out.push(...walk(p, root, findings));
+    } else if (ent.isFile() && SCANNED_EXT.test(ent.name)) {
+      out.push(p);
+    }
   }
   return out;
 }
 
 export function verifyStack(root) {
   const pkgPath = join(root, "package.json");
-  const pkg = readJson(pkgPath);
+  const pkg = readJsonObject(pkgPath);
   if (!pkg.ok) return pkg;
   const deps = {
-    ...(pkg.value.dependencies ?? {}),
-    ...(pkg.value.devDependencies ?? {}),
+    ...(isObj(pkg.value.dependencies) ? pkg.value.dependencies : {}),
+    ...(isObj(pkg.value.devDependencies) ? pkg.value.devDependencies : {}),
+    ...(isObj(pkg.value.optionalDependencies)
+      ? pkg.value.optionalDependencies
+      : {}),
+    ...(isObj(pkg.value.peerDependencies) ? pkg.value.peerDependencies : {}),
   };
 
-  const installed = {};
+  const pinned = {};
   const lockPath = join(root, "package-lock.json");
   const lock = existsSync(lockPath)
-    ? readJson(lockPath)
+    ? readJsonObject(lockPath)
     : { ok: true, value: {} };
   if (!lock.ok) return lock;
+  const lockPackages = isObj(lock.value.packages) ? lock.value.packages : {};
   for (const name of Object.keys(deps)
     .filter((n) => REPORTED_PACKAGES.test(n))
     .sort()) {
-    installed[name] =
-      lock.value.packages?.[`node_modules/${name}`]?.version ??
+    pinned[name] =
+      lockPackages[`node_modules/${name}`]?.version ??
       `${deps[name]} (declared)`;
   }
   const nvmrc = join(root, ".nvmrc");
-  if (existsSync(nvmrc)) installed.node = readFileSync(nvmrc, "utf8").trim();
+  if (existsSync(nvmrc)) pinned.node = readFileSync(nvmrc, "utf8").trim();
 
   const findings = [];
   for (const [name] of Object.entries(deps)) {
@@ -143,8 +168,10 @@ export function verifyStack(root) {
     }
   }
   const files = [
-    ...walk(join(root, "src")),
-    ...walk(join(root, "public", "assets")).filter((p) => p.endsWith(".css")),
+    ...walk(join(root, "src"), root, findings),
+    ...walk(join(root, "public", "assets"), root, findings).filter((p) =>
+      p.endsWith(".css"),
+    ),
     ...readdirSync(root)
       .filter((f) => /^astro\.config\.(mjs|js|ts|mts)$/.test(f))
       .map((f) => join(root, f)),
@@ -163,7 +190,7 @@ export function verifyStack(root) {
             });
       });
   }
-  return { ok: true, value: { installed, findings, scanned: files.length } };
+  return { ok: true, value: { pinned, findings, scanned: files.length } };
 }
 
 function main() {
@@ -176,23 +203,29 @@ function main() {
   }
   const here = dirname(fileURLToPath(import.meta.url));
   const root = resolve(args.value.root ?? join(here, ".."));
-  const result = verifyStack(root);
+  let result;
+  try {
+    result = verifyStack(root);
+  } catch (e) {
+    stderr.write(`verify-stack: ${e.message}\n`);
+    exit(2);
+  }
   if (!result.ok) {
     stderr.write(`verify-stack: ${result.error}\n`);
     exit(2);
   }
-  const { installed, findings, scanned } = result.value;
+  const { pinned, findings, scanned } = result.value;
   if (args.value.json) {
     stdout.write(
       JSON.stringify(
-        { ok: findings.length === 0, installed, scanned, findings },
+        { ok: findings.length === 0, pinned, scanned, findings },
         null,
         2,
       ) + "\n",
     );
   } else {
-    for (const [k, v] of Object.entries(installed))
-      stdout.write(`installed ${k} ${v}\n`);
+    for (const [k, v] of Object.entries(pinned))
+      stdout.write(`pinned ${k} ${v}\n`);
     for (const f of findings)
       stdout.write(`${f.where}: ${f.code}: ${f.detail}\n`);
     stderr.write(
@@ -202,4 +235,15 @@ function main() {
   exit(findings.length === 0 ? 0 : 1);
 }
 
-if (resolve(fileURLToPath(import.meta.url)) === resolve(argv[1] ?? "")) main();
+function isMain() {
+  if (!argv[1]) return false;
+  try {
+    return (
+      realpathSync(fileURLToPath(import.meta.url)) === realpathSync(argv[1])
+    );
+  } catch {
+    return resolve(fileURLToPath(import.meta.url)) === resolve(argv[1]);
+  }
+}
+
+if (isMain()) main();

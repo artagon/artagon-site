@@ -1,5 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "disableSkillShellExecution": true,
   "enabledMcpjsonServers": ["ast-grep", "playwright", "astro-docs"],
   "enabledPlugins": {
     "frontend-design@claude-plugins-official": false,

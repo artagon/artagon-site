@@ -30,7 +30,7 @@ Generic design skills also contradict this repo. `frontend-design` calls mono ey
   - acknowledged findings
   - an `unlocked` list that gives a reason for every directory without a lock entry
 - Add `scripts/verify-skills.mjs` (`npm run verify:skills`). It enforces accounting, integrity, hidden-Unicode and base64 checks, and the declared execution and network classes.
-- Add `scripts/verify-stack.mjs` (`npm run verify:stack`). It reports installed versions and fails on removed Astro APIs and on Tailwind or Starlight adoption outside OpenSpec.
+- Add `scripts/verify-stack.mjs` (`npm run verify:stack`). It reports pinned versions (from `package-lock.json` and `.nvmrc`) and fails on removed Astro APIs and on Tailwind or Starlight adoption outside OpenSpec.
 - Run both gates in `.github/workflows/agents-check.yml`, and their node:test suites in `npm run test:node`.
 - MCP servers:
   - Add the official Astro Docs MCP (`astro-docs`) to the Claude, Codex and Gemini configs.

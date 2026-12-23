@@ -45,10 +45,12 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  realpathSync,
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { argv, exit, stderr, stdout } from "node:process";
+import { isMap, parseDocument } from "yaml";
 
 const SELF_SOURCE = "artagon/artagon-site";
 const LEGACY_UNHASHED = new Set(["design-md"]);
@@ -123,10 +125,22 @@ const SCRIPT_NETWORK = new RegExp(
   ].join("|"),
   "i",
 );
-const FENCE = /^\s*(```|~~~)\s*([A-Za-z0-9_-]*)/;
+const FENCE_OPEN = /^\s*(`{3,}|~{3,})[ \t]*([^\r\n]*)$/;
+const FENCE_CLOSE = /^\s*(`{3,}|~{3,})[ \t]*$/;
 const SHELL_LANG =
   /^(sh|bash|zsh|fish|shell|console|terminal|powershell|ps1|pwsh|cmd|bat)$/i;
-const URL_HOST = /https?:\/\/([^/\s"'`)<>\]]+)/gi;
+const INLINE_SHELL_INJECTION = /!`([^`\n]+)`/g;
+const URL_CANDIDATE = /https?:\/\/[^\s"'`)<>\]};|&]+/gi;
+const IGNORED_WALK_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".build",
+  ".astro",
+  ".ntm",
+  ".tgrep",
+  "dist",
+]);
+const NESTED_SKILL_PARENTS = new Set([".agents", ".claude", ".codex", ".gemini"]);
 const IMPLIED_HOSTS = [
   [/\b(npx|pnpx|bunx|bun\s+x|npm|pnpm|yarn)\b/i, "registry.npmjs.org"],
   [/\b(pip3?|pipx|uvx)\b/i, "pypi.org"],
@@ -149,10 +163,15 @@ function parseArgs(args) {
     if (a === "--json") opts.json = true;
     else if (a === "--root") {
       const v = args[++i];
-      if (!v) return { ok: false, error: "--root needs a path" };
+      if (!v || v.startsWith("-"))
+        return { ok: false, error: "--root needs a path" };
       opts.root = v;
-    } else if (a.startsWith("--root=")) opts.root = a.slice("--root=".length);
-    else return { ok: false, error: `unknown argument: ${a}` };
+    } else if (a.startsWith("--root=")) {
+      const v = a.slice("--root=".length);
+      if (!v || v.startsWith("-"))
+        return { ok: false, error: "--root needs a path" };
+      opts.root = v;
+    } else return { ok: false, error: `unknown argument: ${a}` };
   }
   return { ok: true, value: opts };
 }
@@ -330,28 +349,202 @@ export function parseLock(text) {
   return { ok: true, value: { skills, unlocked, mirrorExceptions } };
 }
 
-/** Decode a text file; UTF-16 with a BOM is decoded, NUL bytes otherwise mean binary. */
+function hasLoneSurrogate(text) {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i++;
+      else return true;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isValidImage(rel, buf) {
+  const ext = rel.toLowerCase().split(".").pop();
+  if (ext === "png") {
+    return (
+      buf.length >= 8 &&
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+    );
+  }
+  if (ext === "jpg" || ext === "jpeg") {
+    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (ext === "gif") {
+    if (buf.length < 6) return false;
+    const head = buf.subarray(0, 6).toString("ascii");
+    return head === "GIF87a" || head === "GIF89a";
+  }
+  if (ext === "webp") {
+    return (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buf.subarray(8, 12).toString("ascii") === "WEBP"
+    );
+  }
+  if (ext === "avif") {
+    if (buf.length < 12 || buf.subarray(4, 8).toString("ascii") !== "ftyp")
+      return false;
+    const brand = buf.subarray(8, 12).toString("ascii");
+    return brand === "avif" || brand === "avis" || brand === "mif1";
+  }
+  if (ext === "ico") {
+    return (
+      buf.length >= 4 &&
+      buf[0] === 0x00 &&
+      buf[1] === 0x00 &&
+      buf[2] === 0x01 &&
+      buf[3] === 0x00
+    );
+  }
+  return false;
+}
+
+/** Decode a text file; UTF-16 with a BOM is decoded and validated, NUL/binary bytes mean binary. */
 function decode(buf) {
-  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe)
-    return { text: buf.subarray(2).toString("utf16le") };
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    const body = buf.subarray(2);
+    if (body.length % 2 !== 0) return { binary: true };
+    const text = body.toString("utf16le");
+    if (
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text) ||
+      hasLoneSurrogate(text)
+    ) {
+      return { binary: true };
+    }
+    return { text };
+  }
   if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
-    const swapped = Buffer.from(buf.subarray(2));
+    const body = buf.subarray(2);
+    if (body.length % 2 !== 0) return { binary: true };
+    const swapped = Buffer.from(body);
     swapped.swap16();
-    return { text: swapped.toString("utf16le") };
+    const text = swapped.toString("utf16le");
+    if (
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text) ||
+      hasLoneSurrogate(text)
+    ) {
+      return { binary: true };
+    }
+    return { text };
   }
   if (buf.includes(0)) return { binary: true };
   return { text: buf.toString("utf8").replace(/^\uFEFF/, "") };
 }
 
-function frontmatter(text) {
-  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  return m ? m[1] : "";
+/**
+ * Parse YAML frontmatter strictly with `yaml`, failing closed on malformed,
+ * unclosed, flow-style, or non-canonical frontmatter while still extracting
+ * normalized keys for hooks/allowed-tools detection.
+ */
+function inspectFrontmatter(text) {
+  const lines = text.split(/\r?\n/);
+  const openMatch = lines[0]?.match(/^---([ \t]*)$/);
+  if (!openMatch) return { present: false, keys: new Set(), invalid: [] };
+
+  let closeIdx = -1;
+  let closeLine = "";
+  for (let i = 1; i < lines.length; i++) {
+    if (/^(?:---|\.\.\.)[ \t]*$/.test(lines[i])) {
+      closeIdx = i;
+      closeLine = lines[i];
+      break;
+    }
+  }
+  if (closeIdx === -1) {
+    return {
+      present: true,
+      keys: new Set(),
+      invalid: ["unclosed YAML frontmatter"],
+    };
+  }
+
+  const invalid = [];
+  if (openMatch[1].length > 0 || closeLine !== "---") {
+    invalid.push("non-canonical frontmatter fence");
+  }
+  const raw = lines.slice(1, closeIdx).join("\n");
+  const keys = new Set();
+  const doc = parseDocument(raw, { merge: true, uniqueKeys: true });
+  if (doc.errors.length > 0) {
+    invalid.push(`invalid YAML frontmatter (${doc.errors[0].message})`);
+    if (/\bhooks\b/i.test(raw)) keys.add("hooks");
+    if (/\ballowed[-_]tools\b/i.test(raw)) keys.add("allowed-tools");
+    return { present: true, keys, invalid };
+  }
+  if (doc.contents === null) {
+    return { present: true, keys, invalid };
+  }
+  if (!isMap(doc.contents)) {
+    invalid.push("frontmatter must be a YAML mapping");
+    return { present: true, keys, invalid };
+  }
+  if (doc.contents.flow) {
+    invalid.push("flow-style YAML frontmatter is not allowed");
+  }
+  for (const pair of doc.contents.items) {
+    const keyNode = pair.key;
+    const rawKey =
+      keyNode && typeof keyNode.toJS === "function"
+        ? keyNode.toJS(doc)
+        : keyNode?.value;
+    if (rawKey !== undefined && rawKey !== null) {
+      keys.add(String(rawKey).trim().toLowerCase());
+    }
+  }
+  let js;
+  try {
+    js = doc.toJS();
+  } catch (e) {
+    invalid.push(`invalid YAML frontmatter (${e.message})`);
+  }
+  if (isObj(js)) {
+    for (const k of Object.keys(js)) {
+      keys.add(k.trim().toLowerCase());
+    }
+  }
+  return { present: true, keys, invalid };
 }
 
 function hostsOf(line) {
   const hosts = new Set();
-  for (const m of line.matchAll(URL_HOST))
-    hosts.add(m[1].toLowerCase().replace(/^.*@/, ""));
+  for (const m of line.matchAll(URL_CANDIDATE)) {
+    const candidate = m[0].replace(/[.,:]+$/, "");
+    const authority = candidate
+      .replace(/^https?:\/\//i, "")
+      .split(/[/?#\\]/, 1)[0];
+    if (!authority) {
+      hosts.add("<invalid-url>");
+      continue;
+    }
+    if (authority.includes("@")) {
+      hosts.add("<userinfo-disallowed>");
+      continue;
+    }
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.username || parsed.password) {
+        hosts.add("<userinfo-disallowed>");
+      } else if (!parsed.host) {
+        hosts.add("<invalid-url>");
+      } else {
+        hosts.add(parsed.host.toLowerCase());
+      }
+    } catch {
+      hosts.add("<invalid-url>");
+    }
+  }
   for (const [re, host] of IMPLIED_HOSTS) if (re.test(line)) hosts.add(host);
   return hosts;
 }
@@ -401,7 +594,14 @@ function scanSkill(label, dir, entry, add) {
       add(label, "hash-drift", f.rel);
 
     const executable = (f.mode & 0o111) !== 0;
-    if (IMAGE_FILE.test(f.rel) && !executable) continue;
+    if (IMAGE_FILE.test(f.rel) && !executable) {
+      if (isValidImage(f.rel, buf)) continue;
+      add(
+        label,
+        "invalid-image",
+        `${f.rel} does not match expected image magic bytes`,
+      );
+    }
     const decoded = decode(buf);
     if (decoded.binary) {
       needed = Math.max(needed, EXECUTION_RANK.get("binary"));
@@ -415,6 +615,7 @@ function scanSkill(label, dir, entry, add) {
     }
     const text = decoded.text;
     const base = f.rel.split("/").pop();
+    const isMarkdown = /\.(md|markdown)$/i.test(base);
     const textType =
       (TEXT_FILE.test(base) || TEXT_NAME.test(base)) &&
       !executable &&
@@ -428,11 +629,14 @@ function scanSkill(label, dir, entry, add) {
     ) {
       needed = Math.max(needed, EXECUTION_RANK.get("hook"));
     }
-    if (/\.md$/i.test(base)) {
-      const fm = frontmatter(text);
-      if (/^\s*hooks\s*:/m.test(fm))
+    if (isMarkdown) {
+      const fm = inspectFrontmatter(text);
+      for (const err of fm.invalid) {
+        add(label, "frontmatter-invalid", `${f.rel}: ${err}`);
+      }
+      if (fm.keys.has("hooks"))
         needed = Math.max(needed, EXECUTION_RANK.get("hook"));
-      if (/^\s*allowed-tools\s*:/m.test(fm))
+      if (fm.keys.has("allowed-tools") || fm.keys.has("allowed_tools"))
         add(
           label,
           "allowed-tools",
@@ -442,7 +646,7 @@ function scanSkill(label, dir, entry, add) {
 
     let run = 0;
     let runStart = 0;
-    let fence = null; // null outside a fence, else the fence language
+    let fence = null; // null outside a fence, else { char, len, lang, isBang }
     text.split("\n").forEach((line, i) => {
       const where = `${f.rel}:${i + 1}`;
       if (HIDDEN_UNICODE.test(line.replace(EMOJI_PRESENTATION, "$1")))
@@ -462,21 +666,47 @@ function scanSkill(label, dir, entry, add) {
           );
       } else run = 0;
 
-      const fm = line.match(FENCE);
-      if (fm) fence = fence === null ? fm[2] : null;
+      if (fence === null) {
+        const open = line.match(FENCE_OPEN);
+        if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
+          const info = open[2].trim();
+          const isBang = info.startsWith("!");
+          const lang = info.split(/\s+/)[0] ?? "";
+          if (isMarkdown && isBang) {
+            needed = Math.max(needed, EXECUTION_RANK.get("script"));
+          }
+          fence = { char: open[1][0], len: open[1].length, lang, isBang };
+        }
+      } else {
+        const close = line.match(FENCE_CLOSE);
+        if (close && close[1][0] === fence.char && close[1].length >= fence.len) {
+          fence = null;
+        }
+      }
 
       const reasons = [];
+      const hosts = hostsOf(line);
       if (MUTABLE_REF.test(line)) reasons.push("mutable-ref");
-      const inShellFence = fence !== null && SHELL_LANG.test(fence);
+      if (isMarkdown && fence === null) {
+        for (const m of line.matchAll(INLINE_SHELL_INJECTION)) {
+          needed = Math.max(needed, EXECUTION_RANK.get("script"));
+          const cmd = m[1];
+          if (/https?:\/\//i.test(cmd) || NETWORK_COMMAND.test(cmd)) {
+            if (!reasons.includes("network")) reasons.push("network");
+            for (const h of hostsOf(cmd)) hosts.add(h);
+          }
+        }
+      }
+      const inShellFence =
+        fence !== null && (fence.isBang || SHELL_LANG.test(fence.lang));
       if (
         NETWORK_COMMAND.test(line) ||
         (!textType && SCRIPT_NETWORK.test(line)) ||
         (inShellFence && /https?:\/\//i.test(line))
       ) {
-        reasons.push("network");
+        if (!reasons.includes("network")) reasons.push("network");
       }
-      if (reasons.length)
-        hits.push({ where, line, reasons, hosts: hostsOf(line) });
+      if (reasons.length) hits.push({ where, line, reasons, hosts });
     });
   }
 
@@ -493,6 +723,9 @@ function scanSkill(label, dir, entry, add) {
   const used = new Set();
   const network = entry.network ?? "none";
   for (const hit of hits) {
+    if (hit.reasons.includes("mutable-ref"))
+      add(label, "mutable-ref", `${hit.where} (pin an exact version)`);
+    if (!hit.reasons.includes("network")) continue;
     if (own(acks, hit.where)) {
       used.add(hit.where);
       if (acks[hit.where].sha256 !== sha256(hit.line))
@@ -503,9 +736,7 @@ function scanSkill(label, dir, entry, add) {
         );
       continue;
     }
-    if (hit.reasons.includes("mutable-ref"))
-      add(label, "mutable-ref", `${hit.where} (pin an exact version)`);
-    if (!hit.reasons.includes("network") || network === "arbitrary") continue;
+    if (network === "arbitrary") continue;
     if (network === "none") {
       add(
         label,
@@ -530,12 +761,74 @@ function scanSkill(label, dir, entry, add) {
       add(label, "stale-ack", `${k} is acknowledged but matches no finding`);
 }
 
+function lstatOrNull(p) {
+  try {
+    return lstatSync(p);
+  } catch (e) {
+    if (e && e.code === "ENOENT") return null;
+    throw e;
+  }
+}
+
+/** Walk the repo for nested skill trees or stray SKILL.md outside root .agents/skills and mirrors. */
+function findNestedSkills(dir, root, add) {
+  for (const name of readdirSync(dir).sort()) {
+    const abs = join(dir, name);
+    const rel = posix(relative(root, abs));
+    if (rel === ".agents/skills" || MIRRORS.includes(rel)) continue;
+    if (dir === root && IGNORED_WALK_DIRS.has(name)) continue;
+    const st = lstatOrNull(abs);
+    if (!st) continue;
+    if (st.isSymbolicLink()) {
+      const parentName = dirname(rel).split("/").pop();
+      if (
+        rel.includes("/") &&
+        name === "skills" &&
+        NESTED_SKILL_PARENTS.has(parentName)
+      ) {
+        add(
+          rel,
+          "nested-skill",
+          "nested skill tree outside root .agents/skills/ is not allowed",
+        );
+      }
+      continue;
+    }
+    if (st.isDirectory()) {
+      const parentName = dirname(rel).split("/").pop();
+      if (
+        rel.includes("/") &&
+        name === "skills" &&
+        NESTED_SKILL_PARENTS.has(parentName)
+      ) {
+        add(
+          rel,
+          "nested-skill",
+          "nested skill tree outside root .agents/skills/ is not allowed",
+        );
+        scanSkill(rel, abs, {}, add);
+        continue;
+      }
+      findNestedSkills(abs, root, add);
+    } else if (st.isFile() && /^skill\.md$/i.test(name)) {
+      add(
+        rel,
+        "nested-skill",
+        "SKILL.md outside root .agents/skills/ is not allowed",
+      );
+    }
+  }
+}
+
 /** Run every check against a repo root. Pure apart from reading files. */
 export function verifySkills(root) {
   const lockPath = join(root, "skills-lock.json");
-  const skillsDir = join(root, ".agents", "skills");
+  const agentsDir = join(root, ".agents");
+  const skillsDir = join(agentsDir, "skills");
   if (!existsSync(lockPath)) return { ok: false, error: `missing ${lockPath}` };
-  if (!existsSync(skillsDir))
+  const agentsSt = lstatOrNull(agentsDir);
+  const skillsSt = lstatOrNull(skillsDir);
+  if (!agentsSt || !skillsSt)
     return { ok: false, error: `missing ${skillsDir}` };
   const parsed = parseLock(readFileSync(lockPath, "utf8"));
   if (!parsed.ok) return parsed;
@@ -546,6 +839,23 @@ export function verifySkills(root) {
   const legacy = [];
   const external = [];
   const add = (skill, code, detail) => findings.push({ skill, code, detail });
+
+  if (agentsSt.isSymbolicLink() || !agentsSt.isDirectory()) {
+    add(
+      ".agents",
+      "symlinked-root",
+      ".agents must be a real directory, not a symlink",
+    );
+    return { ok: true, value: { findings, legacy, external, checked: 0 } };
+  }
+  if (skillsSt.isSymbolicLink() || !skillsSt.isDirectory()) {
+    add(
+      ".agents/skills",
+      "symlinked-root",
+      ".agents/skills must be a real directory, not a symlink",
+    );
+    return { ok: true, value: { findings, legacy, external, checked: 0 } };
+  }
 
   const canonical = new Set();
   for (const name of readdirSync(skillsDir).sort()) {
@@ -594,10 +904,29 @@ export function verifySkills(root) {
       add(name, "stale-unlocked", "listed in `unlocked` but not on disk");
 
   for (const mirror of MIRRORS) {
+    const parentRel = dirname(mirror);
+    const parentAbs = join(root, parentRel);
+    const parentSt = lstatOrNull(parentAbs);
     const dir = join(root, mirror);
+    const dirSt = parentSt?.isSymbolicLink() ? null : lstatOrNull(dir);
     const exceptions = mirrorExceptions.get(mirror);
     const seen = new Set();
-    if (existsSync(dir)) {
+
+    if (parentSt?.isSymbolicLink()) {
+      add(
+        mirror,
+        "symlinked-mirror",
+        `${parentRel} must be a real directory, not a symlink`,
+      );
+    } else if (dirSt?.isSymbolicLink()) {
+      add(
+        mirror,
+        "symlinked-mirror",
+        `${mirror} must be a real directory, not a symlink`,
+      );
+    } else if (dirSt && !dirSt.isDirectory()) {
+      add(mirror, "stray-file", `${mirror} must be a directory`);
+    } else if (dirSt?.isDirectory()) {
       for (const name of readdirSync(dir).sort()) {
         seen.add(name);
         const abs = join(dir, name);
@@ -606,10 +935,19 @@ export function verifySkills(root) {
         const exception = exceptions.get(name);
         if (st.isSymbolicLink()) {
           const target = readlinkSync(abs);
+          let resolvedMatches = false;
           if (
             target === `../../.agents/skills/${name}` &&
             canonical.has(name)
           ) {
+            try {
+              resolvedMatches =
+                realpathSync(abs) === realpathSync(join(skillsDir, name));
+            } catch {
+              resolvedMatches = false;
+            }
+          }
+          if (resolvedMatches) {
             if (exception)
               add(
                 label,
@@ -653,6 +991,8 @@ export function verifySkills(root) {
         );
     }
   }
+
+  findNestedSkills(root, root, add);
 
   return {
     ok: true,
@@ -708,4 +1048,15 @@ function main() {
   exit(findings.length === 0 ? 0 : 1);
 }
 
-if (resolve(fileURLToPath(import.meta.url)) === resolve(argv[1] ?? "")) main();
+function isMain() {
+  if (!argv[1]) return false;
+  try {
+    return (
+      realpathSync(fileURLToPath(import.meta.url)) === realpathSync(argv[1])
+    );
+  } catch {
+    return resolve(fileURLToPath(import.meta.url)) === resolve(argv[1]);
+  }
+}
+
+if (isMain()) main();

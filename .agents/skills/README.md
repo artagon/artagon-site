@@ -49,7 +49,7 @@ Pinned in `skills-lock.json` and checked by `npm run verify:skills`. Routing and
 
 | Skill                                                                                                                                                                                                                                      | Source                                     | Purpose                                                             |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------- |
-| [artagon-stack-guard](artagon-stack-guard/SKILL.md)                                                                                                                                                                                        | repo                                       | Installed-stack check and migration guard (`npm run verify:stack`)  |
+| [artagon-stack-guard](artagon-stack-guard/SKILL.md)                                                                                                                                                                                        | repo                                       | Pinned-stack check and migration guard (`npm run verify:stack`)     |
 | [artagon-design-system](artagon-design-system/SKILL.md)                                                                                                                                                                                    | repo                                       | DESIGN.md precedence; resolves conflicts with generic design skills |
 | [artagon-docs-authoring](artagon-docs-authoring/SKILL.md)                                                                                                                                                                                  | repo                                       | Long-form, MDX, code samples, diagrams                              |
 | [artagon-authz-content-review](artagon-authz-content-review/SKILL.md)                                                                                                                                                                      | repo                                       | Identity and authorization accuracy, standards status               |
@@ -81,15 +81,14 @@ Already wired in `package.json:58`: `"lint:design": "npm run check:oklch-hex-par
 
 ## Refresh skills
 
-Third-party skills listed in `skills-lock.json` with a `commit` are never refreshed in place: follow `docs/agents/skills-supply-chain.md`. The steps below cover only the legacy design.md skills and the Playwright CLI skill.
+Third-party skills are never refreshed via `npx skills add` or unpinned CLI installs. Follow the reviewed-commit vendoring procedure in `docs/agents/skills-supply-chain.md` ("Adding or updating a third-party skill"): clone the upstream repository at a pinned commit outside this repo, inspect every file, copy into `.agents/skills/<name>/`, update `skills-lock.json` hashes, and run `npm run verify:skills` (`ink` stays uninstalled).
 
-Reinstall the design.md skills with the `skills` CLI, as "Install skills" in `docs/guides/new-design-conversion.md` describes (`ink` stays uninstalled). The download commands live there, not in this directory: `ripwire wrap` scans skill directories and refuses to emit its agent recipe when a skill file contains a download command.
-
-Refresh the pinned Playwright CLI skill from the installed package:
+Refresh the pinned Playwright CLI skill from the installed local package only:
 
 ```bash
 npx --no-install playwright-cli install --skills=agents
 ```
+After refreshing `playwright-cli`, re-apply the repo's pinned-dependency workflow in `.agents/skills/playwright-cli/` (no `@latest` or `npm init playwright`) and verify with `npm run verify:skills`.
 
 ## Authority order
 

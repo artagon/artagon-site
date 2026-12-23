@@ -8,14 +8,14 @@ description: Version and migration guard for artagon-site. Use before adding or 
 Framework advice goes stale fast, and other skills (and your training data) describe stacks this repo
 does not use. This skill stops that advice from landing in artagon-site.
 
-## 1. Read the stack that is installed, not the one you remember
+## 1. Read the stack that is pinned, not the one you remember
 
-Run `npm run verify:stack`. It prints the installed versions of `astro`, the `@astrojs/*`
+Run `npm run verify:stack`. It prints the pinned versions of `astro`, the `@astrojs/*`
 integrations, `react` and Node from `package.json`, `package-lock.json` and `.nvmrc`, then scans the tree for
 patterns this stack forbids. Treat its version list as the truth for this task. Never hardcode a
 version into code comments, docs or another skill.
 
-Today the contract (AGENTS.md "Stack contract") is: Astro static output (the installed major is whatever `verify:stack` prints), MDX, React islands only,
+Today the contract (AGENTS.md "Stack contract") is: Astro static output (the pinned major is whatever `verify:stack` prints), MDX, React islands only,
 scoped Astro `<style>` plus semantic tokens from `public/assets/theme.css`, **no Tailwind**
 (`docs/decisions/0001-no-tailwind.md`), **no Starlight**. A Tailwind v4 and Starlight adoption is only
 proposed (`openspec/changes/adopt-tailwind-and-starlight/`). Until that change is approved and its
@@ -23,7 +23,7 @@ tasks land, write nothing that assumes either.
 
 ## 2. Get framework facts from live documentation
 
-For any Astro, MDX or integration API you are not certain of in the installed major version, ask the
+For any Astro, MDX or integration API you are not certain of in the pinned major version, ask the
 Astro Docs MCP (`astro-docs`, tool `search_astro_docs`) or `context7`. Do not rely on memory: every
 major (5 → 6 → 7) changed real APIs. Astro 7 in particular: the Rust compiler rejects unclosed tags
 and no longer repairs invalid nesting; `.md`/`.mdx` render through Sätteri unless a file uses

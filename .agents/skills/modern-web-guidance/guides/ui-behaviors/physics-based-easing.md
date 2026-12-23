@@ -99,7 +99,8 @@ if (!supportsLinearEasing) {
      Example using Motion (motion.dev) for a spring fallback.
      This should only be initialized if native CSS support is missing.
   */
-  import("https://cdn.jsdelivr.net/npm/motion@latest/dist/motion.js").then(({ animate, spring }) => {
+  // Pin and bundle motion via package.json; do not load unpinned CDN scripts (CSP/SRI).
+  import("motion").then(({ animate, spring }) => {
     animate(".element", { transform: "scale(1.2)" }, {
       easing: spring({ stiffness: 100, damping: 10 })
     });

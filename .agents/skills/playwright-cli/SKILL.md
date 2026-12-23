@@ -404,10 +404,11 @@ If global `playwright-cli` command is not available, try a local version via `np
 npx --no-install playwright --version
 ```
 
-When local version is available, use `npx playwright cli` in all commands. Otherwise, install `playwright-cli` as a global command:
+When local version is available, use `npx --no-install playwright-cli` in all commands. In this repo, `@playwright/cli` is pinned in `package.json` — install locked dependencies via `npm ci` instead of unpinned global installs:
 
 ```bash
-npm install -g @playwright/cli@latest
+npm ci
+npx --no-install playwright-cli --version
 ```
 
 ## Example: Form submission

@@ -9,7 +9,7 @@ is. Requirements: `openspec/changes/add-agent-skills-supply-chain/specs/agent-sk
 
 | Job                                                                    | Skill or tool                                                                                   | Notes                                                                                                                                     |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Any change to components, pages, styles, integrations or dependencies  | `artagon-stack-guard` + `npm run verify:stack`                                                  | Reads the installed stack; framework facts come from the `astro-docs` MCP                                                                 |
+| Any change to components, pages, styles, integrations or dependencies  | `artagon-stack-guard` + `npm run verify:stack`                                                  | Reads the pinned stack; framework facts come from the `astro-docs` MCP                                                                    |
 | New or restyled UI, marketing copy                                     | `artagon-design-system`, then `frontend-design`                                                 | DESIGN.md wins; see the conflict note in `artagon-design-system`                                                                          |
 | HTML, CSS and client-side platform patterns                            | `modern-web-guidance`                                                                           | Local guides only; never copy CDN polyfill imports                                                                                        |
 | UI review against interface rules                                      | `web-interface-review`                                                                          | Pinned rules, no network                                                                                                                  |
@@ -40,21 +40,24 @@ Version 1. Three maps:
 ## What `npm run verify:skills` checks
 
 1. **Accounting.**
+   - `.agents`, `.agents/skills`, and each mirror parent/root (`.claude`, `.codex`, `.gemini`, and their `skills/` directories) must be real directories, not symlinks.
    - Every `.agents/skills/` entry is a real directory that is locked or `unlocked`.
-   - Every mirror-tree entry links to `../../.agents/skills/<same name>` or is a listed exception.
+   - Every mirror-tree entry links to `../../.agents/skills/<same name>` with a matching `realpathSync` target, or is a listed exception.
+   - No nested `<subdir>/.claude/skills` (or `.codex`/`.gemini`/`.agents` skill trees) or stray `SKILL.md` files may exist outside root `.agents/skills/`.
    - Nothing listed is missing on disk.
 2. **Integrity.** Hashed files match exactly.
 3. **Content**, in every scanned directory, locked or not:
    - no hidden Unicode (Unicode format characters, which include zero-width and bidi marks and tag characters; also line and paragraph separators, fillers and variation selectors), apart from a single emoji presentation selector after a pictograph;
    - no base64 runs of 200 or more characters, also when split across lines;
    - no symlinks, special files, or files over 5 MB;
-   - no binary files unless the class is `binary`;
-   - no `allowed-tools` frontmatter;
-   - no moving `@latest` references.
-4. **Execution class.** Anything that is not a known text type (`.md`, `.txt`, `.json`, `.yaml`, `.toml`, `.csv`, license and readme files) or an image counts as a script. So do a shebang, an executable bit, and `package.json` scripts. Hook manifests, `.mcp.json`, manifests with `hooks` or `mcpServers`, and frontmatter `hooks:` count as `hook`.
-5. **Network class.** These are checked case-insensitively: shell and package-runner commands (`curl`, `wget`, `npx`, `bun x`, `npm`/`pnpm`/`yarn` install, exec and dlx forms, `pip install`, `pipx`, `uvx`, `cargo install`, `go install`, `git clone`/`fetch`/`pull`, `gh api`, `deno run https:`, `Invoke-WebRequest`, `iwr`, `ssh`, `nc` and more); network calls and any URL in script files; and any URL in a shell code fence.
+   - image files must match expected magic bytes for their extension (invalid images are flagged and scanned as content);
+   - no binary files (including odd-length or control/NUL-bearing BOM-prefixed UTF-16 payloads) unless the class is `binary`;
+   - YAML frontmatter in `.md` and `.markdown` files is parsed with `yaml` (rejecting unclosed, invalid, non-canonical, or flow-style frontmatter) and must not contain `allowed-tools`;
+   - no moving `@latest` references (checked unconditionally; acknowledgements never suppress `mutable-ref`).
+4. **Execution class.** Anything that is not a known text type (`.md`, `.txt`, `.json`, `.yaml`, `.toml`, `.csv`, license and readme files) or a magic-byte-verified image counts as a script. So do a shebang, an executable bit, `package.json` scripts, and Claude Code load-time shell injection (`` !`cmd` `` or ```` ```! ```` blocks). Hook manifests, `.mcp.json`, manifests with `hooks` or `mcpServers`, and parsed frontmatter `hooks` keys count as `hook`.
+5. **Network class.** These are checked case-insensitively: shell and package-runner commands (`curl`, `wget`, `npx`, `bun x`, `npm`/`pnpm`/`yarn` install, exec and dlx forms, `pip install`, `pipx`, `uvx`, `cargo install`, `go install`, `git clone`/`fetch`/`pull`, `gh api`, `deno run https:`, `Invoke-WebRequest`, `iwr`, `ssh`, `nc` and more); network calls and any URL in script files; and any URL in a shell or `!` code fence (tracked by fence character and run length).
    - Under `none`, any such hit fails.
-   - Under an allowlist, every host the hit reaches must be listed, where package runners imply their registry.
+   - Under an allowlist, every host parsed via `URL` (stopping at authority terminators and rejecting userinfo) must be listed, where package runners imply their registry.
 
 Exit codes: 0 clean, 1 findings, 2 usage or IO error. `--json` prints the findings, the legacy entries, and the mirror-exception links that CI cannot review. CI runs it in `.github/workflows/agents-check.yml`.
 

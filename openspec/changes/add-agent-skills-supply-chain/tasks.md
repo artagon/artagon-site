@@ -20,12 +20,14 @@
 - [x] 2.5 Document the lock format, the review procedure, updates, and the Impeccable opt-in in `docs/agents/skills-supply-chain.md`.
 - [x] 2.6 Harden the gate after the 2026-11-02 red-team review (13 reproduced bypasses): strict lock shape (`github` entries need commit, license, classes and hashes; `local` only for this repo), own-property lookups, mirror-tree accounting for `.claude/skills`, `.codex/skills` and `.gemini/skills`, line-hash-bound acknowledgements, enforced network allowlists, wider network-command and hidden-Unicode coverage, UTF-16 decoding, binary and special-file and symlink rejection, inverted execution rule with frontmatter `hooks:` and `allowed-tools:`, `@latest` everywhere, split-line base64. A negative test for each in `tests/verify-skills.test.mjs`.
 - [x] 2.7 Fix what the hardened gate found in existing skills: remove the `allowed-tools` frontmatter (which pre-approved `web_fetch`) from `design-md`, delete the dangling `.claude/skills/ink` link, declare `playwright-cli` as `network: "arbitrary"`, and record mirror exceptions for the external `artagon-ai-skills` links and OpenSpec scaffold copies.
+- [x] 2.8 Harden `scripts/verify-skills.mjs` after the 2026-12-22 multi-model adversarial review (`F-01`–`F-08`, `F-24`, `F-25`, `F-50`): parse `.md`/`.markdown` frontmatter with `yaml` (rejecting quoted/flow/trailing-space/unclosed bypasses), parse URL hosts with `new URL()` stopping at authority terminators and rejecting userinfo, guard UTF-16BE odd-length and BOM-prefixed binaries, verify image magic bytes, track fence char/length, require `execution: "script"` for Claude Code load-time `` !`cmd` `` / ```` ```! ```` (plus `disableSkillShellExecution: true` in `.claude/settings.json`), `lstatSync`/`realpathSync` mirror roots and reject nested skill trees, enforce `mutable-ref` independently of acknowledgements (patching `playwright-cli` away from `@latest`), reject empty/flag-like `--root`, use `realpathSync` CLI entrypoint guard, replace `npx skills add` refresh docs, and propagate `find` errors in `web-quality-audit/scripts/analyze.sh` (`FORK.md` + updated lock hashes).
 
 ## 3. Stack gate
 
 - [x] 3.1 `artagon-stack-guard` skill (see 1.5).
-- [x] 3.2 `scripts/verify-stack.mjs`: installed versions, removed Astro APIs, Tailwind and Starlight outside OpenSpec; exit 0/1/2; `--json`; `npm run verify:stack`.
+- [x] 3.2 `scripts/verify-stack.mjs`: pinned versions, removed Astro APIs, Tailwind and Starlight outside OpenSpec; exit 0/1/2; `--json`; `npm run verify:stack`.
 - [x] 3.3 `tests/verify-stack.test.mjs` (node:test); added to `test:node`; run in `agents-check.yml`.
+- [x] 3.4 Harden `scripts/verify-stack.mjs` after the 2026-12-22 adversarial review (`F-24`, `F-25`, `F-51`): label lockfile/`.nvmrc` output as `pinned` across script/spec/skill/tests, validate plain-object JSON with exit 2 on IO/parse failures, reject empty/flag-like `--root`, scan `optionalDependencies`/`peerDependencies`, reject symlinks under scanned dirs, and use `realpathSync` CLI entrypoint guard.
 
 ## 4. MCP and plugins
 
