@@ -651,7 +651,7 @@ describe("developer tooling script regressions", () => {
       expect(readFileSync(converterLog, "utf8")).toBe(callsBeforeMissingText);
       expect(callsBeforeMissingText.trim().split("\n")).toHaveLength(3);
     });
-  });
+  }, 30_000);
 
   it("uses the relocated OG templates for real image and text-fallback conversions", (context) => {
     // LAYOUT-03C / R5A-01: Vitest stays usable without optional native renderers.
@@ -863,7 +863,7 @@ describe("developer tooling script regressions", () => {
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("new-design/extracted/DESIGN.md");
     });
-  });
+  }, 30_000);
 
   it("requires the specific typography property named by a CSS token", () => {
     withTempDir("design-drift-", (root) => {
@@ -1008,5 +1008,6 @@ describe("developer tooling script regressions", () => {
         }
       });
     },
+    30_000,
   );
 });

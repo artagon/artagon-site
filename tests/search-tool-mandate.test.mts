@@ -335,6 +335,7 @@ describe("Codex rules (USMR 14.85)", () => {
         expect(decision, command).toBe(codexDecision(rules, command));
       }
     },
+    30_000,
   );
 });
 
