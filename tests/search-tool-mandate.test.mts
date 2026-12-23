@@ -23,6 +23,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  utimesSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -107,6 +108,8 @@ const STILL_PROMPTS = [
   "rtk tgrep serve",
   "rtk tgrep --hidden serve .",
   "rtk tgrep --hidden serve",
+  "rtk tgrep shared .",
+  "rtk tgrep --hidden shared .",
   "rtk tgrep index .",
   "rtk tgrep index --force /tmp/elsewhere",
   "rtk tgrep --hidden index .",
@@ -150,8 +153,10 @@ const STILL_PROMPTS = [
 const CODEX_PROMPTS = [
   "rtk tgrep index .",
   "rtk tgrep serve .",
+  "rtk tgrep shared .",
   "rtk tgrep --hidden index .",
   "rtk tgrep --hidden serve .",
+  "rtk tgrep --hidden shared .",
   "rtk ast-grep scan -c /tmp/other-sgconfig.yml",
   "rtk ast-grep run --config /tmp/other-sgconfig.yml",
   "rtk ripwire . --mcp",
@@ -450,10 +455,11 @@ const DANGEROUS_ARGS: Record<string, (arg: string) => boolean> = {
     a === "--hostname-bin" ||
     a.startsWith("--hostname-bin=") ||
     a === "--search-zip" ||
-    /^-[A-Za-z]*z[A-Za-z]*$/.test(a),
+    /^-[^-]*z/.test(a),
   tgrep: (a) =>
     a === "index" ||
     a === "serve" ||
+    a === "shared" ||
     a === "--index-path" ||
     a.startsWith("--index-path="),
   "ast-grep": (a) =>
@@ -463,7 +469,7 @@ const DANGEROUS_ARGS: Record<string, (arg: string) => boolean> = {
     a.startsWith("--custom-languages=") ||
     a === "--config" ||
     a.startsWith("--config=") ||
-    /^-[A-Za-z]*[Uic][A-Za-z]*$/.test(a),
+    /^-[^-]*[Uic]/.test(a),
   ripwire: (a) =>
     /^--(run-trace|note-add|index-out|export|pin-census|listen|mcp|allow-remote-edits|replace-symbol-body|insert-before-symbol|insert-after-symbol|edit-plan|quality-baseline|quality-delta|quality-ack|baseline|html|cache)(=|$)/.test(
       a,
@@ -884,6 +890,16 @@ describe("tgrep index refresh (USMR 14.85)", () => {
       writeFileSync(join(lock, "started"), "0\n", "utf8");
       expect(runIn(box, script, []).status).toBe(0);
       expect(await waitFor(() => calls(box) !== "", 3000)).toBe(true);
+      await waitFor(() => !existsSync(lock), 3000);
+
+      // F-42 / FABLE-03: an empty `started` file in an aged lock directory also expires.
+      const prevCalls = calls(box);
+      mkdirSync(lock);
+      writeFileSync(join(lock, "started"), "", "utf8");
+      const oldTime = new Date(Date.now() - 15 * 60 * 1000);
+      utimesSync(lock, oldTime, oldTime);
+      expect(runIn(box, script, []).status).toBe(0);
+      expect(await waitFor(() => calls(box) !== prevCalls, 3000)).toBe(true);
     }),
     15000,
   );

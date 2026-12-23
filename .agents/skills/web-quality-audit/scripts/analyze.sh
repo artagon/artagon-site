@@ -31,19 +31,37 @@ TARGET="$1"
 ISSUES=()
 WARNINGS=()
 
+grep_has() {
+  local rc=0
+  grep "$@" >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    return 0
+  elif [ "$rc" -eq 1 ]; then
+    return 1
+  else
+    fail "scan_failed" "Failed to read or scan HTML file (grep exit $rc)" "Check file permissions and readability"
+  fi
+}
+
 analyze_html() {
   local file="$1"
   echo "Analyzing: $file" >&2
+  [ -r "$file" ] || fail "scan_failed" "Unreadable HTML file: $file" "Check file permissions"
 
-  grep -qi "<!doctype html>"     "$file" || ISSUES+=("$file:0: Missing HTML5 doctype")
-  grep -qi 'charset.*utf-8'      "$file" || WARNINGS+=("$file:0: Missing or non-UTF-8 charset")
-  grep -qi 'name="viewport"'     "$file" || ISSUES+=("$file:0: Missing viewport meta tag")
-  grep -qi '<html[^>]*lang='     "$file" || ISSUES+=("$file:0: Missing lang attribute on <html>")
-  grep -qi '<title>'             "$file" || ISSUES+=("$file:0: Missing <title> tag")
+  grep_has -qi "<!doctype html>"     "$file" || ISSUES+=("$file:0: Missing HTML5 doctype")
+  grep_has -qi 'charset.*utf-8'      "$file" || WARNINGS+=("$file:0: Missing or non-UTF-8 charset")
+  grep_has -qi 'name="viewport"'     "$file" || ISSUES+=("$file:0: Missing viewport meta tag")
+  grep_has -qi '<html[^>]*lang='     "$file" || ISSUES+=("$file:0: Missing lang attribute on <html>")
+  grep_has -qi '<title>'             "$file" || ISSUES+=("$file:0: Missing <title> tag")
 
   # <img> without alt — two-pass replaces broken PCRE lookahead
   local alt_count=0
+  local img_failed=0
   while IFS=: read -r ln tag; do
+    if [ "$ln" = "__GREP_FAILED__" ]; then
+      img_failed=1
+      break
+    fi
     if grep -qE 'alt=' <<<"$tag"; then continue; fi
     if [ "$alt_count" -ge "$MAX_PER_CATEGORY_PER_FILE" ]; then
       WARNINGS+=("$file:0: <img>-without-alt findings truncated (>${MAX_PER_CATEGORY_PER_FILE} in this file)")
@@ -51,18 +69,25 @@ analyze_html() {
     fi
     WARNINGS+=("$file:$ln: <img> without alt attribute")
     alt_count=$((alt_count + 1))
-  done < <(grep -noE '<img[^>]*>' "$file" || true)
+  done < <(rc=0; grep -noE '<img[^>]*>' "$file" || rc=$?; [ "$rc" -le 1 ] || printf '__GREP_FAILED__:%s\n' "$rc")
+  [ "$img_failed" -eq 0 ] || fail "scan_failed" "Failed to scan <img> elements in: $file" "Check file permissions and readability"
 
   # Non-HTTPS URLs with line numbers
   local http_count=0
+  local http_failed=0
   while IFS=: read -r ln _; do
+    if [ "$ln" = "__GREP_FAILED__" ]; then
+      http_failed=1
+      break
+    fi
     if [ "$http_count" -ge "$MAX_PER_CATEGORY_PER_FILE" ]; then
       WARNINGS+=("$file:0: Non-HTTPS URL findings truncated (>${MAX_PER_CATEGORY_PER_FILE} in this file)")
       break
     fi
     WARNINGS+=("$file:$ln: Non-HTTPS URL")
     http_count=$((http_count + 1))
-  done < <(grep -noE 'http://[^"'\''[:space:]>]*' "$file" || true)
+  done < <(rc=0; grep -noE 'http://[^"'\''[:space:]>]*' "$file" || rc=$?; [ "$rc" -le 1 ] || printf '__GREP_FAILED__:%s\n' "$rc")
+  [ "$http_failed" -eq 0 ] || fail "scan_failed" "Failed to scan URLs in: $file" "Check file permissions and readability"
 }
 
 # Process substitution keeps arrays in main shell (fixes v1 subshell bug).

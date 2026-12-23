@@ -130,7 +130,57 @@ const FENCE_CLOSE = /^\s*(`{3,}|~{3,})[ \t]*$/;
 const SHELL_LANG =
   /^(sh|bash|zsh|fish|shell|console|terminal|powershell|ps1|pwsh|cmd|bat)$/i;
 const INLINE_SHELL_INJECTION = /!`([^`\n]+)`/g;
-const URL_CANDIDATE = /https?:\/\/[^\s"'`)<>\]};|&]+/gi;
+const BANG_FENCE_INJECTION = /(?:```|~~~)!/;
+const ANY_SCHEME_URL = /\b([a-z][a-z0-9+.-]{1,15}):\/\/[^\s"'`)<>\]};|&]+/gi;
+const NET_PROXY_OR_CONFIG_FLAG =
+  /(?:^|\s)(?:-x|--proxy|--preproxy|--noproxy|--socks4a?|--socks5(?:-hostname)?|--resolve|--connect-to|--doh-url|-K|--config|--interface|--unix-socket|--abstract-unix-socket|-e\s+\S*proxy)(?:=|\s|$)/i;
+const SAFE_VALUE_FLAGS = new Set([
+  "-o",
+  "--output",
+  "-H",
+  "--header",
+  "-d",
+  "--data",
+  "--data-raw",
+  "--data-binary",
+  "--data-urlencode",
+  "-F",
+  "--form",
+  "-A",
+  "--user-agent",
+  "-u",
+  "--user",
+  "-w",
+  "--write-out",
+  "-m",
+  "--max-time",
+  "--connect-timeout",
+  "--retry",
+  "--retry-delay",
+  "--retry-max-time",
+  "-X",
+  "--request",
+  "-b",
+  "--cookie",
+  "-c",
+  "--cookie-jar",
+  "-e",
+  "--referer",
+  "-T",
+  "--upload-file",
+  "--cacert",
+  "--cert",
+  "--key",
+  "--output-document",
+  "-P",
+  "--directory-prefix",
+  "--tries",
+  "-t",
+  "--timeout",
+  "-U",
+]);
+const SCHEMELESS_HOST_OPERAND =
+  /^(?:[^/\s]+@)?(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)(?::\d+)?(?:[/?#].*)?$/i;
 const IGNORED_WALK_DIRS = new Set([
   ".git",
   "node_modules",
@@ -364,10 +414,16 @@ function hasLoneSurrogate(text) {
 }
 
 function isValidImage(rel, buf) {
+  // Reject pure-text polyglots (e.g. `GIF89a=1\ncurl ... | sh`): real raster
+  // images contain non-text binary bytes and valid structural trailers.
+  if (!decode(buf).binary) return false;
   const ext = rel.toLowerCase().split(".").pop();
   if (ext === "png") {
+    const iend = Buffer.from([
+      0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ]);
     return (
-      buf.length >= 8 &&
+      buf.length >= 33 &&
       buf[0] === 0x89 &&
       buf[1] === 0x50 &&
       buf[2] === 0x4e &&
@@ -375,37 +431,54 @@ function isValidImage(rel, buf) {
       buf[4] === 0x0d &&
       buf[5] === 0x0a &&
       buf[6] === 0x1a &&
-      buf[7] === 0x0a
+      buf[7] === 0x0a &&
+      buf.subarray(buf.length - 12).equals(iend)
     );
   }
   if (ext === "jpg" || ext === "jpeg") {
-    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    return (
+      buf.length >= 4 &&
+      buf[0] === 0xff &&
+      buf[1] === 0xd8 &&
+      buf[2] === 0xff &&
+      buf[buf.length - 2] === 0xff &&
+      buf[buf.length - 1] === 0xd9
+    );
   }
   if (ext === "gif") {
-    if (buf.length < 6) return false;
+    if (buf.length < 14) return false;
     const head = buf.subarray(0, 6).toString("ascii");
-    return head === "GIF87a" || head === "GIF89a";
+    return (
+      (head === "GIF87a" || head === "GIF89a") && buf[buf.length - 1] === 0x3b
+    );
   }
   if (ext === "webp") {
     return (
-      buf.length >= 12 &&
+      buf.length >= 16 &&
       buf.subarray(0, 4).toString("ascii") === "RIFF" &&
-      buf.subarray(8, 12).toString("ascii") === "WEBP"
+      buf.subarray(8, 12).toString("ascii") === "WEBP" &&
+      buf.readUInt32LE(4) + 8 === buf.length
     );
   }
   if (ext === "avif") {
-    if (buf.length < 12 || buf.subarray(4, 8).toString("ascii") !== "ftyp")
+    if (buf.length < 16 || buf.subarray(4, 8).toString("ascii") !== "ftyp")
       return false;
+    const boxSize = buf.readUInt32BE(0);
     const brand = buf.subarray(8, 12).toString("ascii");
-    return brand === "avif" || brand === "avis" || brand === "mif1";
+    return (
+      boxSize >= 12 &&
+      boxSize <= buf.length &&
+      (brand === "avif" || brand === "avis" || brand === "mif1")
+    );
   }
   if (ext === "ico") {
     return (
-      buf.length >= 4 &&
+      buf.length >= 22 &&
       buf[0] === 0x00 &&
       buf[1] === 0x00 &&
       buf[2] === 0x01 &&
-      buf[3] === 0x00
+      buf[3] === 0x00 &&
+      buf.readUInt16LE(4) >= 1
     );
   }
   return false;
@@ -450,13 +523,15 @@ function decode(buf) {
  */
 function inspectFrontmatter(text) {
   const lines = text.split(/\r?\n/);
-  const openMatch = lines[0]?.match(/^---([ \t]*)$/);
-  if (!openMatch) return { present: false, keys: new Set(), invalid: [] };
+  const firstLine = lines[0] ?? "";
+  if (!/^---\s*$/.test(firstLine)) {
+    return { present: false, keys: new Set(), invalid: [] };
+  }
 
   let closeIdx = -1;
   let closeLine = "";
   for (let i = 1; i < lines.length; i++) {
-    if (/^(?:---|\.\.\.)[ \t]*$/.test(lines[i])) {
+    if (/^(?:---|\.\.\.)\s*$/.test(lines[i])) {
       closeIdx = i;
       closeLine = lines[i];
       break;
@@ -471,7 +546,7 @@ function inspectFrontmatter(text) {
   }
 
   const invalid = [];
-  if (openMatch[1].length > 0 || closeLine !== "---") {
+  if (firstLine !== "---" || closeLine !== "---") {
     invalid.push("non-canonical frontmatter fence");
   }
   const raw = lines.slice(1, closeIdx).join("\n");
@@ -519,13 +594,33 @@ function inspectFrontmatter(text) {
 
 function hostsOf(line) {
   const hosts = new Set();
-  for (const m of line.matchAll(URL_CANDIDATE)) {
-    const candidate = m[0].replace(/[.,:]+$/, "");
+  for (const m of line.matchAll(ANY_SCHEME_URL)) {
+    const scheme = m[1].toLowerCase();
+    const rawMatch = m[0];
+    const candidate = rawMatch.replace(/[.,:]+$/, "");
+    const end = (m.index ?? 0) + rawMatch.length;
+    const after = line.slice(end);
+    // Reject shell quote/backtick/backslash concatenation directly adjoining a URL.
+    if (
+      candidate.endsWith("\\") ||
+      /^(?:""|''|``|["'`\\][^\s)\]>},;.|&#])/.test(after)
+    ) {
+      hosts.add("<obfuscated-url>");
+      continue;
+    }
+    if (scheme !== "http" && scheme !== "https") {
+      hosts.add(`<disallowed-scheme:${scheme}>`);
+      continue;
+    }
     const authority = candidate
       .replace(/^https?:\/\//i, "")
-      .split(/[/?#\\]/, 1)[0];
+      .split(/[/?#]/, 1)[0];
     if (!authority) {
       hosts.add("<invalid-url>");
+      continue;
+    }
+    if (authority.includes("\\")) {
+      hosts.add("<obfuscated-url>");
       continue;
     }
     if (authority.includes("@")) {
@@ -543,6 +638,41 @@ function hostsOf(line) {
       }
     } catch {
       hosts.add("<invalid-url>");
+    }
+  }
+  if (NETWORK_COMMAND.test(line)) {
+    if (/\\\s*$/.test(line)) hosts.add("<line-continuation>");
+    if (NET_PROXY_OR_CONFIG_FLAG.test(line)) {
+      hosts.add("<proxy-or-config-flag>");
+    }
+    const cmdMatch = line.match(/\b(?:curl|wget)\s+([^|;&\n]+)/i);
+    if (cmdMatch) {
+      const tokens = cmdMatch[1].trim().split(/\s+/);
+      let skipNext = false;
+      for (const rawTok of tokens) {
+        if (!rawTok || rawTok.startsWith("#")) break;
+        if (skipNext) {
+          skipNext = false;
+          continue;
+        }
+        if (rawTok === "--") continue;
+        if (rawTok.startsWith("-")) {
+          if (SAFE_VALUE_FLAGS.has(rawTok)) skipNext = true;
+          continue;
+        }
+        const tok = rawTok.replace(/^(['"])(.*)\1$/, "$2");
+        if (/^[a-z][a-z0-9+.-]{1,15}:\/\//i.test(tok)) continue;
+        if (
+          !tok.startsWith("/") &&
+          !tok.startsWith("./") &&
+          !tok.startsWith("../") &&
+          !tok.startsWith("~/") &&
+          !tok.startsWith("$") &&
+          SCHEMELESS_HOST_OPERAND.test(tok)
+        ) {
+          hosts.add(`<schemeless-host:${tok.toLowerCase()}>`);
+        }
+      }
     }
   }
   for (const [re, host] of IMPLIED_HOSTS) if (re.test(line)) hosts.add(host);
@@ -647,7 +777,7 @@ function scanSkill(label, dir, entry, add) {
     let run = 0;
     let runStart = 0;
     let fence = null; // null outside a fence, else { char, len, lang, isBang }
-    text.split("\n").forEach((line, i) => {
+    text.split(/\r?\n/).forEach((line, i) => {
       const where = `${f.rel}:${i + 1}`;
       if (HIDDEN_UNICODE.test(line.replace(EMOJI_PRESENTATION, "$1")))
         add(label, "hidden-unicode", where);
@@ -687,7 +817,10 @@ function scanSkill(label, dir, entry, add) {
       const reasons = [];
       const hosts = hostsOf(line);
       if (MUTABLE_REF.test(line)) reasons.push("mutable-ref");
-      if (isMarkdown && fence === null) {
+      if (isMarkdown) {
+        if (BANG_FENCE_INJECTION.test(line)) {
+          needed = Math.max(needed, EXECUTION_RANK.get("script"));
+        }
         for (const m of line.matchAll(INLINE_SHELL_INJECTION)) {
           needed = Math.max(needed, EXECUTION_RANK.get("script"));
           const cmd = m[1];
@@ -782,14 +915,16 @@ function findNestedSkills(dir, root, add) {
     if (st.isSymbolicLink()) {
       const parentName = dirname(rel).split("/").pop();
       if (
-        rel.includes("/") &&
-        name === "skills" &&
-        NESTED_SKILL_PARENTS.has(parentName)
+        /^skill\.md$/i.test(name) ||
+        (rel.includes("/") && NESTED_SKILL_PARENTS.has(name)) ||
+        (rel.includes("/") &&
+          name === "skills" &&
+          NESTED_SKILL_PARENTS.has(parentName))
       ) {
         add(
           rel,
           "nested-skill",
-          "nested skill tree outside root .agents/skills/ is not allowed",
+          "nested skill tree or SKILL.md symlink outside root .agents/skills/ is not allowed",
         );
       }
       continue;

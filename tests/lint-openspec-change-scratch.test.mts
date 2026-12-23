@@ -153,9 +153,23 @@ describe("OpenSpec change scratch is local-only (LAYOUT-13)", () => {
     const clampProbe = join(fixtureScratch, "Bad.css");
 
     try {
-      // F-31: recursive mkdir avoids EEXIST races; unique child probe dir + wx write avoid PID collisions.
-      mkdirSync(scratchRoot, { recursive: true });
-      scratchProbeDir = mkdtempSync(join(scratchRoot, "layout-13-probe-"));
+      // F-31 / ASTRA-10: retry mkdir + mkdtemp on ENOENT in case a concurrent
+      // worker removes an empty shared scratchRoot between mkdirSync and mkdtempSync.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        mkdirSync(scratchRoot, { recursive: true });
+        try {
+          scratchProbeDir = mkdtempSync(join(scratchRoot, "layout-13-probe-"));
+          break;
+        } catch (err) {
+          if (
+            (err as NodeJS.ErrnoException)?.code !== "ENOENT" ||
+            attempt === 2
+          ) {
+            throw err;
+          }
+        }
+      }
+      if (!scratchProbeDir) throw new Error("failed to create scratch probe dir");
       scratchProbe = join(scratchProbeDir, "probe.md");
       mkdirSync(fixtureScratch, { recursive: true });
       const invalidCss = ".bad { width: clamp(10px, 2px + 1vw, 20px); }\n";

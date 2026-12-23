@@ -21,6 +21,7 @@ import { BUILD } from "../build.config.ts";
 type Step = {
   id?: string;
   name: string;
+  shell?: string;
   run?: string;
   if?: string;
   uses?: string;
@@ -179,10 +180,19 @@ describe("browser CI routing", () => {
     for (const item of update.steps) {
       expect(item.run ?? "").not.toMatch(/\b(npm\s+ci|npm\s+run\s+build|playwright\s+test)\b/);
     }
+    const uploadBaselines = step("Upload generated baselines", generate);
+    const uploadPath = String(uploadBaselines.with?.path ?? "");
+    const uploadRoot = uploadPath.split("*")[0]?.replace(/\/+$/, "") ?? "";
+    expect(uploadRoot).toBe("tests");
+
     const downloadBaselines = step("Download generated baselines", update);
     expect(downloadBaselines.with?.["artifact-ids"]).toBe(
       "${{ needs.generate-snapshots.outputs.artifact-id }}",
     );
+    // FABLE-01: upload-artifact roots at the pre-wildcard prefix (`tests`), so
+    // download-artifact must restore into `tests` rather than `.`.
+    expect(downloadBaselines.with?.path).toBe(uploadRoot);
+    expect(downloadBaselines.with?.path).not.toBe(".");
 
     // F-14: evaluate the full `if` expression across events/refs and reject `||`.
     const matrix: Array<[string, string, boolean]> = [
@@ -207,23 +217,32 @@ describe("browser CI routing", () => {
       "mutating && to || must fail the matrix",
     ).toBe(false);
 
-    // F-15: independently assert both visual specs, Chromium project, and VISUAL_REGRESSION=1 on both jobs.
-    const requiredSpecs = [
-      "tests/vision-page.spec.ts",
-      "tests/styling-snapshots.spec.ts",
-    ];
+    // F-15 / ASTRA-02: validate exact visual Playwright invocation tokens independently
+    // on both compare and generate steps so `--list`, commented specs, or extra filters fail.
+    function assertVisualPlaywrightStep(
+      s: Step,
+      mode: "compare" | "update",
+    ) {
+      expect(s.if, `${s.name} must run unconditionally`).toBeUndefined();
+      expect(s["continue-on-error"]).toBeUndefined();
+      expect(s.env?.VISUAL_REGRESSION).toBe("1");
+      const activeLines = (s.run ?? "")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && !line.startsWith("#"));
+      expect(activeLines).toHaveLength(1);
+      const expected =
+        mode === "compare"
+          ? "npx playwright test tests/vision-page.spec.ts tests/styling-snapshots.spec.ts --project=chromium --fail-on-flaky-tests"
+          : "npx playwright test tests/vision-page.spec.ts tests/styling-snapshots.spec.ts --project=chromium --update-snapshots";
+      expect(activeLines[0]).toBe(expected);
+    }
+
     const comparison = step(
       "Run visual regression tests (compare-only)",
       compare,
     );
-    expect(comparison["continue-on-error"]).toBeUndefined();
-    expect(comparison.env?.VISUAL_REGRESSION).toBe("1");
-    const compareCommand = comparison.run!;
-    expect(compareCommand).toContain("--fail-on-flaky-tests");
-    for (const spec of requiredSpecs) expect(compareCommand).toContain(spec);
-    expect(compareCommand.match(/--project=\S+/g)).toEqual([
-      "--project=chromium",
-    ]);
+    assertVisualPlaywrightStep(comparison, "compare");
 
     const diffUpload = step("Upload visual diffs", compare);
     expect(["failure()", "always()"]).toContain(diffUpload.if);
@@ -232,25 +251,36 @@ describe("browser CI routing", () => {
       "Run visual regression tests (update snapshots)",
       generate,
     );
-    expect(updateStep["continue-on-error"]).toBeUndefined();
-    expect(updateStep.env?.VISUAL_REGRESSION).toBe("1");
-    const updateCommand = updateStep.run!;
-    for (const spec of requiredSpecs) expect(updateCommand).toContain(spec);
-    expect(updateCommand).toContain("--update-snapshots");
-    expect(updateCommand).not.toContain("--fail-on-flaky-tests");
-    expect(updateCommand.match(/--project=\S+/g)).toEqual([
-      "--project=chromium",
-    ]);
-    const compareCommandWithoutFlakyOption = compareCommand.replace(
-      " --fail-on-flaky-tests",
-      "",
-    );
-    expect(updateCommand).toBe(
-      `${compareCommandWithoutFlakyOption} --update-snapshots`,
-    );
+    assertVisualPlaywrightStep(updateStep, "update");
+
+    // Negative controls (ASTRA-02): --list, commented spec, or conditional skip must fail.
+    expect(() =>
+      assertVisualPlaywrightStep(
+        {
+          ...comparison,
+          run: comparison.run!.replace(
+            "playwright test",
+            "playwright test --list",
+          ),
+        },
+        "compare",
+      ),
+    ).toThrow();
+    expect(() =>
+      assertVisualPlaywrightStep(
+        {
+          ...updateStep,
+          run: `# ${updateStep.run!}\nnpx playwright test tests/vision-page.spec.ts --project=chromium --update-snapshots`,
+        },
+        "update",
+      ),
+    ).toThrow();
+    expect(() =>
+      assertVisualPlaywrightStep({ ...comparison, if: "false" }, "compare"),
+    ).toThrow();
   });
 
-  test("provisions digest-verified Caddy, nginx, and openssl on shard 1 before Vitest (F-16)", () => {
+  test("provisions digest-verified Caddy, nginx, and openssl on shard 1 before Vitest (F-16, ASTRA-01)", () => {
     const job = playwright.jobs.test!;
     const stepNames = job.steps.map(({ name }) => name);
     const installServerIndex = stepNames.indexOf(
@@ -262,8 +292,12 @@ describe("browser CI routing", () => {
       job,
     );
     expect(installServer.if).toBe("matrix.shard == 1");
+    // ASTRA-01: container steps default to sh (dash on Jammy), where `set -Eeuo pipefail` fails.
+    expect(installServer.shell).toBe("bash");
+    expect(installServer.run).toContain("apt-get update");
     expect(installServer.run).toContain("nginx-light");
     expect(installServer.run).toContain("openssl");
+    expect(installServer.run).toContain("--retry 3");
     expect(installServer.run).toContain("sha256sum -c");
     expect(installServer.env?.CADDY_SHA256).toMatch(/^[0-9a-f]{64}$/);
     expect(installServerIndex).toBeGreaterThanOrEqual(0);

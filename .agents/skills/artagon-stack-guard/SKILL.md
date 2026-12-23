@@ -1,6 +1,6 @@
 ---
 name: artagon-stack-guard
-description: Version and migration guard for artagon-site. Use before adding or changing Astro components, pages, layouts, integrations, styles, content collections, client directives, or dependencies, and before following any framework advice from a skill, a doc, or memory. Reads the installed stack, routes framework questions to live docs, and runs the stack check.
+description: Version and migration guard for artagon-site. Use before adding or changing Astro components, pages, layouts, integrations, styles, content collections, client directives, or dependencies, and before following any framework advice from a skill, a doc, or memory. Reads the pinned stack, routes framework questions to live docs, and runs the stack check.
 ---
 
 # Artagon stack guard

@@ -153,8 +153,8 @@ Add to your `<head>`:
 
 ### Issue: Maskable icon gets cropped on Android
 
-- **Current**: Script uses 20% padding (80% safe area)
-- **Fix**: Manually adjust padding in the script (line ~70) or edit the maskable PNG
+- **Current**: `make-icons.sh` copies `icon-512.png` directly to `icon-maskable-512.png` without automatic safe-area padding
+- **Fix**: Add 20% safe-area padding manually to `icon-maskable-512.png` in a graphics editor before shipping production updates
 
 ### Issue: Safari pinned tab doesn't show
 

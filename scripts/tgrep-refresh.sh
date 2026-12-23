@@ -32,9 +32,18 @@ if ! mkdir "$lock" 2>/dev/null; then
     # The build released the lock in between: start a new one.
     mkdir "$lock" 2>/dev/null || exit 0
   else
-    # F-42: reclaim stale lock atomically via rename before removing.
+    # F-42: reclaim a stale lock by renaming it aside, then confirm the renamed
+    # directory still holds the stale timestamp before deleting (avoids clobbering
+    # a fresh lock acquired by a concurrent hook between check and mv).
     stale_dir="$lock.stale.$$"
     if mv "$lock" "$stale_dir" 2>/dev/null; then
+      moved_started=$(cat "$stale_dir/started" 2>/dev/null || true)
+      case "$moved_started" in *[!0-9]*) moved_started="" ;; esac
+      if [ "$moved_started" != "$started" ]; then
+        mv "$stale_dir" "$lock" 2>/dev/null || rm -rf "$stale_dir"
+        touch "$lock/again" 2>/dev/null || true
+        exit 0
+      fi
       rm -rf "$stale_dir"
     fi
     mkdir "$lock" 2>/dev/null || exit 0

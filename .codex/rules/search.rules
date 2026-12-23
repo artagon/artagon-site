@@ -50,18 +50,18 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["rtk", "tgrep", ["index", "serve"]],
+    pattern = ["rtk", "tgrep", ["index", "serve", "shared"]],
     decision = "prompt",
-    justification = "tgrep index writes an index; serve starts a persistent server.",
-    match = ["rtk tgrep index .", "rtk tgrep serve ."],
+    justification = "tgrep index writes an index; serve and shared manage persistent server/shared state.",
+    match = ["rtk tgrep index .", "rtk tgrep serve .", "rtk tgrep shared ."],
     not_match = ["rtk tgrep status .", "rtk tgrep safeJsonLd ."],
 )
 
 prefix_rule(
-    pattern = ["rtk", "tgrep", "--hidden", ["index", "serve"]],
+    pattern = ["rtk", "tgrep", "--hidden", ["index", "serve", "shared"]],
     decision = "prompt",
-    justification = "A leading global --hidden option does not make index or serve read-only.",
-    match = ["rtk tgrep --hidden index .", "rtk tgrep --hidden serve ."],
+    justification = "A leading global --hidden option does not make index, serve, or shared read-only.",
+    match = ["rtk tgrep --hidden index .", "rtk tgrep --hidden serve .", "rtk tgrep --hidden shared ."],
     not_match = ["rtk tgrep --hidden safeJsonLd ."],
 )
 

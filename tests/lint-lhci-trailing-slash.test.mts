@@ -75,6 +75,8 @@ function assertWorkflow(body: string) {
       lhci?: {
         steps?: Array<{
           name?: string;
+          if?: string;
+          "continue-on-error"?: boolean;
           run?: string;
           uses?: string;
           env?: Record<string, string>;
@@ -84,20 +86,48 @@ function assertWorkflow(body: string) {
     };
   };
   const steps = parsed.jobs?.lhci?.steps ?? [];
-  const runLhci = steps.find((s) => s.name === "Run Lighthouse CI");
-  expect(runLhci?.run).toContain(
-    "npx --no-install lhci autorun --config=lighthouserc.json --fail-on-upload-failure",
+  const startIdx = steps.findIndex(
+    (s) => s.name === "Record Lighthouse run start timestamp",
   );
-  const startStamp = steps.find((s) =>
-    (s.run ?? "").includes("LHCI_REPORT_STARTED_AT"),
+  const runIdx = steps.findIndex((s) => s.name === "Run Lighthouse CI");
+  const verifyIdx = steps.findIndex(
+    (s) => s.name === "Verify fresh Lighthouse reports",
   );
-  expect(startStamp).toBeDefined();
-  const verify = steps.find((s) => s.env?.LHCI_VERIFY_REPORTS === "1");
-  expect(verify?.run).toContain("tests/lint-lhci-trailing-slash.test.mts");
-  const upload = steps.find((s) =>
+  const uploadIdx = steps.findIndex((s) =>
     (s.uses ?? "").startsWith("actions/upload-artifact@"),
   );
-  expect(upload?.with?.path).toBe(`${BUILD.reports.lhci}/`);
+
+  expect(startIdx).toBeGreaterThanOrEqual(0);
+  expect(runIdx).toBeGreaterThan(startIdx);
+  expect(verifyIdx).toBeGreaterThan(runIdx);
+  expect(uploadIdx).toBeGreaterThan(verifyIdx);
+
+  const startStamp = steps[startIdx]!;
+  expect(startStamp.if).toBeUndefined();
+  expect(startStamp["continue-on-error"]).toBeUndefined();
+  expect(startStamp.run?.trim()).toMatch(
+    /^node -e .*\bLHCI_REPORT_STARTED_AT=.*>>\s*"\$GITHUB_ENV"$/,
+  );
+
+  const runLhci = steps[runIdx]!;
+  expect(runLhci.if).toBeUndefined();
+  expect(runLhci["continue-on-error"]).toBeUndefined();
+  expect(runLhci.run?.trim()).toBe(
+    "npx --no-install lhci autorun --config=lighthouserc.json --fail-on-upload-failure",
+  );
+
+  const verify = steps[verifyIdx]!;
+  expect(verify.if).toBeUndefined();
+  expect(verify["continue-on-error"]).toBeUndefined();
+  expect(verify.env?.LHCI_VERIFY_REPORTS).toBe("1");
+  expect(verify.run?.trim()).toBe(
+    "npx --no-install vitest run tests/lint-lhci-trailing-slash.test.mts",
+  );
+
+  const upload = steps[uploadIdx]!;
+  expect(upload.if).toBe("always()");
+  expect(upload.with?.path).toBe(`${BUILD.reports.lhci}/`);
+  expect(upload.with?.["if-no-files-found"]).toBe("error");
 }
 
 function hasActiveTrailingSlashNever(sourceText: string): boolean {
@@ -108,21 +138,42 @@ function hasActiveTrailingSlashNever(sourceText: string): boolean {
     true,
     ts.ScriptKind.TS,
   );
-  let found = false;
-  const visit = (node: ts.Node) => {
+  // ASTRA-06: inspect only the exported default config object (unwrapping defineConfig).
+  for (const stmt of sf.statements) {
+    if (!ts.isExportAssignment(stmt) || stmt.isExportEquals) continue;
+    let expr: ts.Expression = stmt.expression;
+    while (ts.isParenthesizedExpression(expr)) expr = expr.expression;
     if (
-      ts.isPropertyAssignment(node) &&
-      ((ts.isIdentifier(node.name) && node.name.text === "trailingSlash") ||
-        (ts.isStringLiteralLike(node.name) && node.name.text === "trailingSlash")) &&
-      ts.isStringLiteralLike(node.initializer) &&
-      node.initializer.text === "never"
+      ts.isCallExpression(expr) &&
+      ts.isIdentifier(expr.expression) &&
+      expr.expression.text === "defineConfig" &&
+      expr.arguments.length >= 1
     ) {
-      found = true;
+      expr = expr.arguments[0]!;
+      while (ts.isParenthesizedExpression(expr)) expr = expr.expression;
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  return found;
+    if (!ts.isObjectLiteralExpression(expr)) return false;
+    let effective: string | null = null;
+    for (const prop of expr.properties) {
+      if (ts.isSpreadAssignment(prop)) {
+        // An unanalyzed trailing spread could override an earlier property.
+        effective = null;
+        continue;
+      }
+      if (
+        ts.isPropertyAssignment(prop) &&
+        ((ts.isIdentifier(prop.name) && prop.name.text === "trailingSlash") ||
+          (ts.isStringLiteralLike(prop.name) &&
+            prop.name.text === "trailingSlash"))
+      ) {
+        effective = ts.isStringLiteralLike(prop.initializer)
+          ? prop.initializer.text
+          : null;
+      }
+    }
+    return effective === "never";
+  }
+  return false;
 }
 
 function assertRoutes(dist: string, urls: string[]) {
@@ -184,6 +235,22 @@ describe("LHCI URLs vs astro.config trailingSlash (pt195)", () => {
         'export default defineConfig({\n  /* trailingSlash: "never" */\n});\n',
       ),
     ).toBe(false);
+    // ASTRA-06 negative controls: unrelated objects, nested props, and trailing overrides must fail.
+    expect(
+      hasActiveTrailingSlashNever(
+        'const defaults = { trailingSlash: "never" };\nexport default defineConfig({ trailingSlash: "always" });\n',
+      ),
+    ).toBe(false);
+    expect(
+      hasActiveTrailingSlashNever(
+        'export default defineConfig({ build: { trailingSlash: "never" } });\n',
+      ),
+    ).toBe(false);
+    expect(
+      hasActiveTrailingSlashNever(
+        'export default defineConfig({ trailingSlash: "never", ...override });\n',
+      ),
+    ).toBe(false);
   });
 
   test("lighthouserc.json non-root URLs have no trailing slash", () => {
@@ -237,6 +304,23 @@ describe("LHCI static collection contract", () => {
     const workflow = readFileSync(join(ROOT, ".github/workflows/lighthouse.yml"), "utf8");
     assertWorkflow(workflow);
     expect(() => assertWorkflow(`${workflow}\nrun: node scripts/lhci-serve.mjs`)).toThrow();
+    // ASTRA-03 negative controls: disabled or echo-only verification must fail.
+    expect(() =>
+      assertWorkflow(
+        workflow.replace(
+          "      - name: Verify fresh Lighthouse reports",
+          "      - name: Verify fresh Lighthouse reports\n        if: false",
+        ),
+      ),
+    ).toThrow();
+    expect(() =>
+      assertWorkflow(
+        workflow.replace(
+          "run: npx --no-install vitest run tests/lint-lhci-trailing-slash.test.mts",
+          "run: echo tests/lint-lhci-trailing-slash.test.mts",
+        ),
+      ),
+    ).toThrow();
     const body = readFileSync(README, "utf8");
     assertReadme(body);
     expect(() => assertReadme(body.replace("The generated `lighthouserc.json` uses", "The LHCI config starts `scripts/lhci-serve.mjs`. The generated `lighthouserc.json` uses"))).toThrow();

@@ -9,7 +9,9 @@
       "license": "MIT",
       "execution": "text-only",
       "network": {
-        "allowlist": ["registry.npmjs.org"]
+        "allowlist": [
+          "registry.npmjs.org"
+        ]
       },
       "reviewedBy": "pending owner sign-off (agent pre-review 2026-11-02)",
       "reviewedAt": "2026-11-02",
@@ -156,7 +158,7 @@
       "reviewedAt": "2026-11-02",
       "modified": true,
       "files": {
-        "FORK.md": "e06c61d0ace8cf4bfa6a55a0b932294944af944ec2570b31f332d16ea7e9ab90",
+        "FORK.md": "a9feaba96cc9c68076e565e13efec88ed98fcc5e76e8bd714a1c674dd1cc23f9",
         "guides/accessibility/accessibility.md": "ac9f2d8de26c899fdf1318287d2624f93f6f1db949746fe4d9b52fdd9afd168e",
         "guides/accessibility/accessible-error-announcement.md": "a2e0e7b61b47eb9a4bd774c8c5f4cf08e888a67ee99fdb1247c19a378e9fb069",
         "guides/accessibility/accessible-generated-content.md": "2e5e0dedeebd0c481e945f13bb7162e7983c2dfc66521d265ccbfa039ad4e86f",
@@ -491,15 +493,15 @@
       "reviewedAt": "2026-11-02",
       "modified": true,
       "files": {
-        "FORK.md": "9b137eedc638f3dd320b0bdef1b5503a7f42e378803ff7f88ce599db3ce8df38",
+        "FORK.md": "2c1b8cf22d639372393ebbd526c5d05f8a0715e14c256d9fb882df87f00e0b19",
         "LICENSE": "c122223ac43e86421958e18623979942c21b642951e2e3736dcb63eff13587c3",
-        "scripts/analyze.sh": "6468a2933dce507fe844fd1ee603481dac3707456a449254ab04c1fae758faac",
+        "scripts/analyze.sh": "fb32c5a93cea8ff191405a6d633840fcf88abbd9b8a9d3bdfc6b7e6d43fd24ec",
         "SKILL.md": "1903cfb4dcba987d50dc7a51f6c19ec43830ff924c2c8f78979d8775fbe20f91"
       },
       "acknowledged": {
-        "scripts/analyze.sh:65": {
+        "scripts/analyze.sh:89": {
           "reason": "grep pattern that detects http:// URLs in scanned HTML; no request is made",
-          "sha256": "7c5e3fc336d9ca8cc2e57c90a891a0a280943b3de74719e0aece7ff176adf707"
+          "sha256": "14058041802d4bbdffd0ba1dee145e18199f9a5f1c055f808fe44657687d3200"
         }
       }
     }

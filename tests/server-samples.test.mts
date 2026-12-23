@@ -44,12 +44,26 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
+const READY_TIMEOUT_MS = 15_000;
+
 function get(
   port: number,
   path: string,
   tls: boolean,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<{ status: number; body: string }> {
   return new Promise((done, fail) => {
+    let settled = false;
+    const resolveOnce = (value: { status: number; body: string }) => {
+      if (settled) return;
+      settled = true;
+      done(value);
+    };
+    const rejectOnce = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      fail(err);
+    };
     const req = (tls ? httpsRequest : httpRequest)(
       { host: "127.0.0.1", port, path, rejectUnauthorized: false },
       (res) => {
@@ -58,15 +72,27 @@ function get(
         res.on("data", (part: string) => {
           body += part;
         });
-        res.on("end", () => done({ status: res.statusCode ?? 0, body }));
+        res.on("error", (err) => rejectOnce(err));
+        res.on("close", () => {
+          if (!res.complete) {
+            rejectOnce(
+              new Error(`Truncated response for ${path} on port ${port}`),
+            );
+          }
+        });
+        res.on("end", () =>
+          resolveOnce({ status: res.statusCode ?? 0, body }),
+        );
       },
     );
-    req.setTimeout(REQUEST_TIMEOUT_MS, () => {
+    req.setTimeout(Math.max(100, timeoutMs), () => {
       req.destroy(
-        new Error(`Request to ${path} on port ${port} timed out after ${REQUEST_TIMEOUT_MS}ms`),
+        new Error(
+          `Request to ${path} on port ${port} timed out after ${timeoutMs}ms`,
+        ),
       );
     });
-    req.on("error", fail);
+    req.on("error", (err) => rejectOnce(err));
     req.end();
   });
 }
@@ -91,19 +117,25 @@ async function waitForReady(
   child: ChildProcess,
   getLogs: () => string,
 ): Promise<Awaited<ReturnType<typeof get>>> {
-  for (let n = 0; n < 50; n++) {
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
     if (child.exitCode !== null) {
       throw new Error(
         `Server exited ${child.exitCode} (signal ${child.signalCode ?? "none"}):\n${getLogs()}`,
       );
     }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
     try {
-      return await get(port, "/", tls);
+      return await get(port, "/", tls, Math.min(REQUEST_TIMEOUT_MS, remaining));
     } catch {
-      await new Promise((done) => setTimeout(done, 100));
+      const sleepMs = Math.min(100, Math.max(0, deadline - Date.now()));
+      if (sleepMs > 0) await new Promise((done) => setTimeout(done, sleepMs));
     }
   }
-  throw new Error(`Server on port ${port} did not become ready:\n${getLogs()}`);
+  throw new Error(
+    `Server on port ${port} did not become ready within ${READY_TIMEOUT_MS}ms:\n${getLogs()}`,
+  );
 }
 
 async function exercise(
@@ -126,23 +158,30 @@ async function exercise(
 async function stop(child: ChildProcess | undefined) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   await new Promise<void>((done) => {
-    const timer = setTimeout(() => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(termTimer);
+      clearTimeout(killTimer);
+      done();
+    };
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    const termTimer = setTimeout(() => {
       try {
         child.kill("SIGKILL");
       } catch {
-        // Already exited.
+        finish();
+        return;
       }
-      done();
+      killTimer = setTimeout(finish, 2_000);
+      killTimer.unref?.();
     }, STOP_TIMEOUT_MS);
-    child.once("close", () => {
-      clearTimeout(timer);
-      done();
-    });
+    child.once("close", finish);
     try {
       child.kill("SIGTERM");
     } catch {
-      clearTimeout(timer);
-      done();
+      finish();
     }
   });
 }

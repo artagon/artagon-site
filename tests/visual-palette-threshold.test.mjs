@@ -158,20 +158,67 @@ function policyConfigErrors(sourceText) {
     }
   }
 
-  // F-29: reject any project-level expect/toHaveScreenshot tolerance overrides.
-  const projectsProperty = objectProperty(config, "projects");
-  if (
-    projectsProperty &&
-    ts.isPropertyAssignment(projectsProperty) &&
-    ts.isArrayLiteralExpression(projectsProperty.initializer)
-  ) {
-    for (const element of projectsProperty.initializer.elements) {
-      if (!ts.isObjectLiteralExpression(element)) continue;
-      const projectExpect = objectProperty(element, "expect");
-      if (projectExpect) {
+  // F-29 / ASTRA-05: reject any project-level expect/toHaveScreenshot overrides,
+  // including aliased identifiers, local project arrays, and unanalyzed spreads.
+  const initializers = variableInitializers(source);
+  const resolveExpr = (expr, seen = new Set()) => {
+    let cur = expr;
+    while (cur && ts.isParenthesizedExpression(cur)) cur = cur.expression;
+    if (cur && ts.isIdentifier(cur) && !seen.has(cur.text) && initializers.has(cur.text)) {
+      const next = new Set(seen);
+      next.add(cur.text);
+      return resolveExpr(initializers.get(cur.text), next);
+    }
+    return cur;
+  };
+  const inspectProjectObject = (node, seen = new Set()) => {
+    const resolved = resolveExpr(node, seen);
+    if (!resolved || !ts.isObjectLiteralExpression(resolved)) {
+      errors.push(
+        "playwright.config.ts projects[] entries must be inspectable object literals without unverified indirection",
+      );
+      return;
+    }
+    for (const prop of resolved.properties) {
+      if (ts.isSpreadAssignment(prop)) {
+        const spreadTarget = resolveExpr(prop.expression, seen);
+        if (spreadTarget && ts.isObjectLiteralExpression(spreadTarget)) {
+          inspectProjectObject(spreadTarget, seen);
+        } else if (
+          !(
+            ts.isElementAccessExpression(prop.expression) &&
+            ts.isIdentifier(prop.expression.expression) &&
+            prop.expression.expression.text === "devices"
+          )
+        ) {
+          errors.push(
+            "playwright.config.ts projects[] must not spread unverified objects that could override expect",
+          );
+        }
+        continue;
+      }
+      if (prop.name && propertyName(prop.name) === "expect") {
         errors.push(
           "playwright.config.ts projects[] must not override expect/toHaveScreenshot tolerances",
         );
+      }
+    }
+  };
+
+  const projectsProperty = objectProperty(config, "projects");
+  if (projectsProperty && ts.isPropertyAssignment(projectsProperty)) {
+    const projectsArray = resolveExpr(projectsProperty.initializer);
+    if (!projectsArray || !ts.isArrayLiteralExpression(projectsArray)) {
+      errors.push("playwright.config.ts projects must be an inspectable array literal");
+    } else {
+      for (const element of projectsArray.elements) {
+        if (ts.isSpreadElement(element)) {
+          errors.push(
+            "playwright.config.ts projects[] must not spread unverified arrays",
+          );
+          continue;
+        }
+        inspectProjectObject(element);
       }
     }
   }
@@ -359,6 +406,26 @@ test("policy guard rejects unimported/shadowed VISUAL_SCREENSHOT_POLICY and proj
     });
   `;
   assert.match(policyConfigErrors(projectOverride).join("\n"), /projects\[\]/);
+
+  const aliasedOverride = `
+    import { VISUAL_SCREENSHOT_POLICY } from "./tests/helpers/visual-screenshot-policy.ts";
+    const chrome = { name: "chromium", expect: { toHaveScreenshot: { threshold: 0.5 } } };
+    export default defineConfig({
+      expect: { toHaveScreenshot: VISUAL_SCREENSHOT_POLICY },
+      projects: [chrome],
+    });
+  `;
+  assert.match(policyConfigErrors(aliasedOverride).join("\n"), /projects\[\]/);
+
+  const spreadOverride = `
+    import { VISUAL_SCREENSHOT_POLICY } from "./tests/helpers/visual-screenshot-policy.ts";
+    const override = { expect: { toHaveScreenshot: { threshold: 0.5 } } };
+    export default defineConfig({
+      expect: { toHaveScreenshot: VISUAL_SCREENSHOT_POLICY },
+      projects: [{ name: "chromium", ...override }],
+    });
+  `;
+  assert.match(policyConfigErrors(spreadOverride).join("\n"), /projects\[\]/);
 });
 
 for (const option of FORBIDDEN_SCREENSHOT_OPTIONS) {

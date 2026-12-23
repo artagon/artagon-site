@@ -4,4 +4,4 @@ Upstream: `addyosmani/web-quality-skills` (`skills/web-quality-audit`) at commit
 
 ## Changes from upstream
 
-- `scripts/analyze.sh`: propagate `find` traversal failures out of the process substitution via an unambiguous `__FIND_FAILED__` sentinel (portable to macOS Bash 3.2+) and call `fail "scan_failed" ...` so unreadable directories or broken scans never report `success: true`.
+- `scripts/analyze.sh`: propagate `find` traversal failures and per-file `grep` read errors (`[ -r "$file" ]`, `grep_has` exit status `> 1`, and `__GREP_FAILED__` sentinels from process substitutions, portable to macOS Bash 3.2+) to `fail "scan_failed" ...` so unreadable directories or HTML files never report `success: true`.

@@ -18,7 +18,7 @@ commit recorded in `skills-lock.json` (`skills["modern-web-guidance"].commit`). 
    `fit-text-to-container`, `gradient-borders`, `line-drawing-animation`, `slider-tooltip`) are not
    in the vendored set; `SKILL.md` tells agents to proceed without them.
 3. **Not vendored:** the upstream `chrome-extensions` skill, plugin manifests, and the npm CLI.
-4. **Unpinned moving-tag CDN polyfill imports removed in `guides/`.** Replaced the 14 moving-tag CDN `import("https://unpkg.com/...")` / `jsdelivr` snippets with local-bundler notes so no vendored guide contains moving version tags or third-party script origins that violate CSP/SRI.
+4. **Unpinned moving-tag CDN polyfill imports removed in `guides/`.** Replaced the 14 moving-tag CDN polyfill snippets with local-bundler notes so no vendored guide carries moving version tags (`mutable-ref`). Other illustrative unversioned CDN snippets in non-modified guides remain subject to `SKILL.md`'s local-dependency rule and must not be copied into production HTML or scripts.
 
 ## Remaining reviewed network references
 

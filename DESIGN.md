@@ -465,7 +465,7 @@ Each component has: **purpose**, **anatomy**, **tokens used**, **a11y notes**,
 **Mobile menu (USMR Phase 5.5.11).** Below 720px viewport the link list and right cluster collapse. A 44×44 hamburger button (`<button class="nav-toggle">`) appears; clicking toggles `body.nav-open`. Open-state slides the link panel below the sticky bar (`top: 64px`) and docks the CTA cluster at the viewport bottom (`top: auto; bottom: 0`). Hamburger spans rotate into an `X` via `translate + rotate(±45deg)`; `prefers-reduced-motion: reduce` zeros the transition. Inline `<script>` binds the click handler and toggles the button's `aria-expanded`. Replaces the 5.1-era `.menu` / `.menu-btn` block deleted in 5.5.11.
 
 **Do** use sentence case for link labels.
-**Don't** add a seventh top-level link without deleting one — the ceiling is 5 text links + 1 icon + 2 CTAs.
+**Don't** add a seventh top-level link without deleting one — the ceiling is 6 text links + 1 icon + 2 CTAs.
 
 ### 6.2 Footer
 
@@ -1352,14 +1352,14 @@ Copy lives in Astro content collections. Editorial surfaces — the home, pillar
 **Authoring rules.**
 
 - Frontmatter: `title`, `description`, `eyebrow`, `accent` (optional override), `status` (`draft` | `published`).
-- Body: MDX with imported components (`<StandardChip>`, `<TrustChain>`, etc.).
+- Body: MDX with imported components (`<Standard>`, `<TrustChainIsland>`, etc.).
 - No inline styles. No ad-hoc colors. Use tokens.
 
 **Editorial review checklist.**
 
 - [ ] Headline is specific (no "modern, secure, scalable")
 - [ ] At least one concrete number (latency, IAL level, RFC number)
-- [ ] At least one `<StandardChip>` if standards are mentioned
+- [ ] At least one `<Standard>` chip if standards are mentioned
 - [ ] Positioning line appears or is intentionally omitted
 - [ ] All external links use `rel="noopener noreferrer"`
 - [ ] Passes axe-core at AA
@@ -1446,7 +1446,7 @@ Site-wide rule in `public/assets/theme.css`: every `<a>`, `<button>`, `<input>`,
 
 - Preload the hero display font only.
 - `font-display: swap` with `size-adjust` tuned per family.
-- No 3rd-party fonts from Google Fonts CDN in production — self-host (tracked by in-flight `self-host-woff2-fonts`; `scripts/verify-font-self-hosting.mjs` enforces the migration gate).
+- No 3rd-party fonts from Google Fonts CDN in production — self-host (tracked by in-flight `self-host-woff2-fonts`; `scripts/verify-font-self-hosting.mjs` emits a migration warning while the Google Fonts loader remains and hard-fails once removed).
 - One web component per page maximum (`<deck-stage>` is the only one used, in prototypes).
 
 ---
@@ -1458,7 +1458,7 @@ Site-wide rule in `public/assets/theme.css`: every `<a>`, `<button>`, `<input>`,
 Design changes follow OpenSpec:
 
 1. Open `openspec/changes/<change-id>/proposal.md` with rationale.
-2. Include deltas for affected specs (`site-content`, `site-navigation`, `site-design-system`, `site-standards-registry`, `site-bridge-story`, `style-system`).
+2. Include deltas for affected specs (`site-content`, `site-navigation`, `design-system-format`, `site-standards-registry`, `site-bridge-story`, `style-system`).
 3. Update DESIGN.md in the same PR if the change touches brand, voice, or primitives.
 4. Ship; archive proposal.
 

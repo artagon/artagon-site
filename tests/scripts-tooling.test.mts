@@ -907,8 +907,9 @@ describe("developer tooling script regressions", () => {
       expect(badFlag.code).toBe(2);
       expect(badFlag.stderr).toContain("unknown argument: --bogus");
 
-      // Hand-edited output with a newer mtime must still be overwritten locally.
+      // Hand-edited output with a newer mtime must be restored byte-for-byte locally (ASTRA-11).
       const lychee = join(root, "lychee.toml");
+      const originalLychee = readFileSync(lychee, "utf8");
       writeFileSync(lychee, "hand-edited-newer\n");
       const future = new Date(Date.now() + 60_000);
       utimesSync(lychee, future, future);
@@ -917,7 +918,12 @@ describe("developer tooling script regressions", () => {
         SKIP_BUILD_SYNC: "0",
       });
       expect(repaired.code, repaired.stderr).toBe(0);
-      expect(readFileSync(lychee, "utf8")).not.toBe("hand-edited-newer\n");
+      expect(readFileSync(lychee, "utf8")).toBe(originalLychee);
+      const checkAfterRepair = runNode(generator, ["--check"], root, {
+        GITHUB_ACTIONS: "",
+        SKIP_BUILD_SYNC: "0",
+      });
+      expect(checkAfterRepair.code, checkAfterRepair.stderr).toBe(0);
 
       // Missing lhci-assertions.json must fail loudly instead of silently clearing assertions.
       rmSync(join(root, "scripts", "fixtures", "lhci-assertions.json"));
@@ -1005,6 +1011,34 @@ describe("developer tooling script regressions", () => {
           expect(parsed.error?.type).toBe("scan_failed");
         } finally {
           chmodSync(locked, 0o755);
+        }
+
+        // SOL-01 / OPUS-09: an unreadable HTML file must also fail with scan_failed.
+        const unreadableHtml = writeFile(
+          root,
+          "unreadable.html",
+          "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Locked</title></head><body></body></html>",
+        );
+        chmodSync(unreadableHtml, 0o000);
+        try {
+          const script = join(
+            ROOT,
+            ".agents",
+            "skills",
+            "web-quality-audit",
+            "scripts",
+            "analyze.sh",
+          );
+          const result = run("bash", [script, unreadableHtml], root);
+          expect(result.code).toBe(1);
+          const parsed = JSON.parse(result.stdout) as {
+            success: boolean;
+            error?: { type?: string };
+          };
+          expect(parsed.success).toBe(false);
+          expect(parsed.error?.type).toBe("scan_failed");
+        } finally {
+          chmodSync(unreadableHtml, 0o644);
         }
       });
     },

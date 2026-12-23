@@ -192,7 +192,7 @@ Four-level shadow ramp plus a brand-tinted accent glow. DESIGN.md §5 "Shapes" l
 
 Tokens: `` `--spacing-section` ``, `` `--spacing-section-simple` ``, `` `--spacing-section-large` ``, `` `--spacing-hero-block` ``, `` `--spacing-hero-top` ``, `` `--spacing-hero-inline` ``, `` `--spacing-hero-bottom` ``, `` `--padding-card` ``, `` `--padding-card-compact` ``, `` `--padding-card-inline` ``, `` `--margin-section-header` ``, `` `--margin-content-block` ``, `` `--margin-subsection` ``.
 
-Page-rhythm spacing utilities (the 120px section rhythm from DESIGN.md §4 "Layout" line 346, plus card-padding and section-header margins; pre-pt375 cite was incorrectly §3.3 "Tracking rules" — that section is about typography tracking, not section rhythm). The DESIGN.md `spacing` namespace declares the _atomic_ spacing scale (`xs`/`sm`/`md`/`lg`/`xl`/`2xl`); these tokens compose those atoms into named _page-level_ utilities. They are intentionally one layer up from the design contract — promoting them would let designers redefine "section padding" by editing CSS, which is the wrong abstraction layer for the contract.
+Page-rhythm spacing utilities (the 120px section rhythm from DESIGN.md §4 "Layout" line 397, plus card-padding and section-header margins; pre-pt375 cite was incorrectly §3.3 "Tracking rules" — that section is about typography tracking, not section rhythm). The DESIGN.md `spacing` namespace declares the _atomic_ spacing scale (`xs`/`sm`/`md`/`lg`/`xl`/`2xl`); these tokens compose those atoms into named _page-level_ utilities. They are intentionally one layer up from the design contract — promoting them would let designers redefine "section padding" by editing CSS, which is the wrong abstraction layer for the contract.
 
 ### 6.9 Gap tokens
 
@@ -204,13 +204,13 @@ T-shirt-sized `gap` aliases used inside grid and flex layouts. They map onto the
 
 Tokens: `` `--radius` ``, `` `--radius-card` ``, `` `--radius-sm` ``, `` `--radius-tiny` ``, `` `--radius-lg` ``, `` `--radius-xl` ``, `` `--radius-full` ``.
 
-The DESIGN.md `rounded` namespace declares four canonical radii (`sm` = 4px, `md` = 8px, `lg` = 12px, `xl` = 16px). The CSS tokens here are the legacy alias spelling — `--radius-sm` (8px) precedes the DESIGN.md scale and disagrees with it (DESIGN.md `rounded.sm` = 4px). They are kept on the allow-list rather than retired now to avoid a flag-day rename across every Astro component; the tracked `migrate-legacy-tokens-to-layer` OpenSpec change will reconcile in a single sweep that maps `--radius-sm` → `--rounded-md`, `--radius-tiny` → `--rounded-sm`, etc. `--radius-full` (999px) is the pill-radius from DESIGN.md §5 "Shapes" line 382 (`Pill | 999px | Standards chips, glow-tag, dots`) and has no `rounded` equivalent (pre-pt376 cite was incorrectly §3.4 "Hero display override" — that section describes the `[data-hero-font]` typography switch, not shape tokens).
+The DESIGN.md `rounded` namespace declares four canonical radii (`sm` = 4px, `md` = 8px, `lg` = 12px, `xl` = 16px). The CSS tokens here are the legacy alias spelling — `--radius-sm` (8px) precedes the DESIGN.md scale and disagrees with it (DESIGN.md `rounded.sm` = 4px). They are kept on the allow-list rather than retired now to avoid a flag-day rename across every Astro component; the tracked `migrate-legacy-tokens-to-layer` OpenSpec change will reconcile in a single sweep that maps `--radius-sm` → `--rounded-md`, `--radius-tiny` → `--rounded-sm`, etc. `--radius-full` (999px) is the pill-radius from DESIGN.md §5 "Shapes" line 438 (`Pill | 999px | Standards chips, glow-tag, dots`) and has no `rounded` equivalent (pre-pt376 cite was incorrectly §3.4 "Hero display override" — that section describes the `[data-hero-font]` typography switch, not shape tokens).
 
 ### 6.11 Layout chrome
 
 Tokens: `` `--nav-h` ``, `` `--ctl-h` ``, `` `--section-pad` ``, `` `--container-max` ``.
 
-Layout-chrome constants — sticky-header height, control-row height, section padding-block via `clamp()`, content max-width. These are layout primitives, not design tokens; DESIGN.md models the _aesthetic_ contract, not the layout grid (which lives in §4 "Layout" prose: 8-point grid at line 345, `--maxw: 1240px` at line 350, 120px section rhythm at line 346 — pre-pt376 cite was incorrectly §3.3 "Tracking rules" which is typography). Codifying them as CSS custom properties is a CSS implementation detail.
+Layout-chrome constants — sticky-header height, control-row height, section padding-block via `clamp()`, content max-width. These are layout primitives, not design tokens; DESIGN.md models the _aesthetic_ contract, not the layout grid (which lives in §4 "Layout" prose: 8-point grid at line 396, `--maxw: 1240px` at line 401, 120px section rhythm at line 397 — pre-pt376 cite was incorrectly §3.3 "Tracking rules" which is typography). Codifying them as CSS custom properties is a CSS implementation detail.
 
 ### 6.12 Roadmap module-local tokens
 

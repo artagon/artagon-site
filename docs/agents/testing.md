@@ -55,7 +55,7 @@ Adding a device project means updating `projects[]` in `playwright.config.ts` an
 
 - Smoke and a11y-contract assertions run on every project.
 - Mouse-driven tests skip on touch projects with `test.skip(({ isMobile }) => isMobile, ...)`. The touch-affordance gap is tracked by `openspec/changes/enhance-a11y-coverage/`.
-- The axe-core WCAG audit (`tests/home-axe.spec.ts`) is mandatory and runs on chromium, webkit, and Mobile Safari. It audits `/` only.
+- The axe-core WCAG audit is mandatory and runs on chromium, webkit, and Mobile Safari: `tests/home-axe.spec.ts` audits `/` and `tests/styling-a11y.spec.ts` covers the remaining marketing routes in the `accessibility` CI job.
 - Visual snapshots are opt-in and chromium-only. `tests/styling-snapshots.spec.ts` skips unless `VISUAL_REGRESSION=1`, and skips every project except `chromium`. Run them locally with `VISUAL_REGRESSION=1 npx playwright test styling-snapshots.spec.ts`. The trusted-main `workflow_dispatch` update-snapshots job seeds the tracked Linux baselines (`*-chromium-linux.png`). Local Darwin and Windows runs write gitignored host PNGs. Additional engines need their own tracked baselines before their skip is removed.
 - Cross-engine color and backdrop differences are guarded structurally (computed-style reads in `tests/header.spec.ts`, plus the axe audit), not by pixel diffs.
 
@@ -71,7 +71,7 @@ Snapshot generation and PR publication are split into two jobs (`F-11`, `F-26`):
 **Preferred PR workflow (no admin bypass required):**
 
 1. Dispatch **Playwright Tests** via `workflow_dispatch` on your feature branch. `generate-snapshots` uploads the verified `v1.59.1-jammy` PNGs as an artifact without needing write permissions (`update-snapshots` skips on non-`main` refs).
-2. Download and review the `visual-regression-baselines-*` PNGs, commit them to your PR branch, and merge once all 13 required checks (including `visual-regression`) pass.
+2. Download and review the `visual-regression-baselines-*` artifact, extract it into `tests/` (matching the `tests/` upload prefix for `*-chromium-linux.png` snapshots), commit the updated PNGs to your PR branch, and merge once all 13 required checks (including `visual-regression`) pass.
 
 **Trusted-main fallback (USMR 14.82, `site-pep`):**
 
@@ -103,6 +103,6 @@ The build artifact has **1-day retention**. For **Re-run failed jobs**, the cons
 
 From the 2026-10-20 review (beads under epic `site-2m1`):
 
-- The trusted-main `workflow_dispatch` update-snapshots job seeded 39 Chromium Linux baselines, including the masked `/vision` footer; baseline acceptance is complete. Snapshot updates now use the PR procedure above, and `visual-regression` is among the owner's selected required checks. `site-2m1.38` uses `#playground` for the home explore snapshot, restores `#pillars` coverage on `/platform`, and scopes the vision domain-card snapshot to `#executive-summary`.
+- The trusted-main `workflow_dispatch` update-snapshots job seeded the initial 39 Chromium Linux baselines, including the masked `/vision` footer; under USMR 14.89 (`site-ukx` / `site-grc`), the 18 midnight baselines still await reseed (`14.89b`) before `visual-regression` turns green. Snapshot updates now use the split PR procedure above, and `visual-regression` is among the owner's selected required checks. `site-2m1.38` uses `#playground` for the home explore snapshot, restores `#pillars` coverage on `/platform`, and scopes the vision domain-card snapshot to `#executive-summary`.
 - The active `self-host-woff2-fonts` change will require a full visual-baseline re-seed after the font files move into the repository.
-- The header hit-area tests are `test.fixme`, and the GitHub icon is 34 × 34 px (`site-2m1.32`).
+- The header hit-area tests remain `test.fixme` (`site-2m1.32`); the GitHub icon renders a visible 34 × 34 px chip inside a 44 × 44 px hit area (`DESIGN.md` §6.1).

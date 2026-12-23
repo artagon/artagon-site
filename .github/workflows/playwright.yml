@@ -201,17 +201,19 @@ jobs:
       # tests/server-samples.test.mts executes in CI instead of skipping.
       - name: Install server-sample binaries for Vitest (shard 1 only)
         if: matrix.shard == 1
+        shell: bash
         timeout-minutes: 3
         env:
           CADDY_VERSION: "2.11.9"
           CADDY_SHA256: "5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb"
         run: |
           set -Eeuo pipefail
+          apt-get update
           apt-get install -y --no-install-recommends nginx-light openssl ca-certificates curl
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
           archive="${tmp_dir}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
-          curl -fsSL \
+          curl -fsSL --retry 3 --retry-delay 2 \
             "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz" \
             -o "$archive"
           printf '%s  %s\n' "$CADDY_SHA256" "$archive" | sha256sum -c -
@@ -472,7 +474,7 @@ jobs:
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           artifact-ids: ${{ needs.generate-snapshots.outputs.artifact-id }}
-          path: .
+          path: tests
 
       # USMR 14.82 (site-pep): no changes means no branch, push, or PR.
       - name: Commit updated snapshots
