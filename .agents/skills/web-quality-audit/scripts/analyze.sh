@@ -57,15 +57,20 @@ analyze_html() {
   # <img> without alt — two-pass replaces broken PCRE lookahead
   local alt_count=0
   local img_failed=0
+  local img_truncated=0
   while IFS=: read -r ln tag; do
     if [ "$ln" = "__GREP_FAILED__" ]; then
       img_failed=1
       break
     fi
-    if grep -qE 'alt=' <<<"$tag"; then continue; fi
+    if [ "$img_truncated" -eq 1 ]; then
+      continue
+    fi
+    if grep_has -qE 'alt=' <<<"$tag"; then continue; fi
     if [ "$alt_count" -ge "$MAX_PER_CATEGORY_PER_FILE" ]; then
       WARNINGS+=("$file:0: <img>-without-alt findings truncated (>${MAX_PER_CATEGORY_PER_FILE} in this file)")
-      break
+      img_truncated=1
+      continue
     fi
     WARNINGS+=("$file:$ln: <img> without alt attribute")
     alt_count=$((alt_count + 1))
@@ -75,14 +80,19 @@ analyze_html() {
   # Non-HTTPS URLs with line numbers
   local http_count=0
   local http_failed=0
+  local http_truncated=0
   while IFS=: read -r ln _; do
     if [ "$ln" = "__GREP_FAILED__" ]; then
       http_failed=1
       break
     fi
+    if [ "$http_truncated" -eq 1 ]; then
+      continue
+    fi
     if [ "$http_count" -ge "$MAX_PER_CATEGORY_PER_FILE" ]; then
       WARNINGS+=("$file:0: Non-HTTPS URL findings truncated (>${MAX_PER_CATEGORY_PER_FILE} in this file)")
-      break
+      http_truncated=1
+      continue
     fi
     WARNINGS+=("$file:$ln: Non-HTTPS URL")
     http_count=$((http_count + 1))

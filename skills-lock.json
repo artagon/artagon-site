@@ -493,13 +493,13 @@
       "reviewedAt": "2026-11-02",
       "modified": true,
       "files": {
-        "FORK.md": "2c1b8cf22d639372393ebbd526c5d05f8a0715e14c256d9fb882df87f00e0b19",
+        "FORK.md": "8a700dde6c1ad9686e8227c90ee3058fbf0c93e2aabd14c91d0a4b7141cea1b3",
         "LICENSE": "c122223ac43e86421958e18623979942c21b642951e2e3736dcb63eff13587c3",
-        "scripts/analyze.sh": "fb32c5a93cea8ff191405a6d633840fcf88abbd9b8a9d3bdfc6b7e6d43fd24ec",
+        "scripts/analyze.sh": "804d4281b99e5068c5444d0fd14fb9aa70335063f207cb94a31ba9b135ed9718",
         "SKILL.md": "1903cfb4dcba987d50dc7a51f6c19ec43830ff924c2c8f78979d8775fbe20f91"
       },
       "acknowledged": {
-        "scripts/analyze.sh:89": {
+        "scripts/analyze.sh:99": {
           "reason": "grep pattern that detects http:// URLs in scanned HTML; no request is made",
           "sha256": "14058041802d4bbdffd0ba1dee145e18199f9a5f1c055f808fe44657687d3200"
         }

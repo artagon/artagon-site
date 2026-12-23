@@ -1,9 +1,20 @@
 // LAYOUT-08A/B: smoke the real server samples against a disposable copied build.
 import { describe, expect, it } from "vitest";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
-import { request as httpRequest } from "node:http";
+import {
+  createServer as createHttpServer,
+  request as httpRequest,
+  type IncomingMessage,
+} from "node:http";
 import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -53,20 +64,29 @@ function get(
   timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<{ status: number; body: string }> {
   return new Promise((done, fail) => {
+    const budgetMs = Math.max(1, timeoutMs);
+    const deadline = Date.now() + budgetMs;
     let settled = false;
+    let activeRes: IncomingMessage | undefined;
+    const clear = () => {
+      clearTimeout(elapsedTimer);
+    };
     const resolveOnce = (value: { status: number; body: string }) => {
       if (settled) return;
       settled = true;
+      clear();
       done(value);
     };
     const rejectOnce = (err: Error) => {
       if (settled) return;
       settled = true;
+      clear();
       fail(err);
     };
     const req = (tls ? httpsRequest : httpRequest)(
       { host: "127.0.0.1", port, path, rejectUnauthorized: false },
       (res) => {
+        activeRes = res;
         let body = "";
         res.setEncoding("utf8");
         res.on("data", (part: string) => {
@@ -80,15 +100,32 @@ function get(
             );
           }
         });
-        res.on("end", () =>
-          resolveOnce({ status: res.statusCode ?? 0, body }),
-        );
+        res.on("end", () => {
+          if (Date.now() > deadline) {
+            rejectOnce(
+              new Error(
+                `Request to ${path} on port ${port} finished after wall-clock budget of ${budgetMs}ms`,
+              ),
+            );
+            return;
+          }
+          resolveOnce({ status: res.statusCode ?? 0, body });
+        });
       },
     );
-    req.setTimeout(Math.max(100, timeoutMs), () => {
+    // ASTRA-04: wall-clock timer independent of socket inactivity so trickle streams cannot outlive the budget.
+    const elapsedTimer = setTimeout(() => {
+      const err = new Error(
+        `Request to ${path} on port ${port} exceeded wall-clock timeout of ${budgetMs}ms`,
+      );
+      rejectOnce(err);
+      activeRes?.destroy(err);
+      req.destroy(err);
+    }, budgetMs);
+    req.setTimeout(budgetMs, () => {
       req.destroy(
         new Error(
-          `Request to ${path} on port ${port} timed out after ${timeoutMs}ms`,
+          `Request to ${path} on port ${port} timed out after ${budgetMs}ms`,
         ),
       );
     });
@@ -116,8 +153,9 @@ async function waitForReady(
   tls: boolean,
   child: ChildProcess,
   getLogs: () => string,
+  readyTimeoutMs = READY_TIMEOUT_MS,
 ): Promise<Awaited<ReturnType<typeof get>>> {
-  const deadline = Date.now() + READY_TIMEOUT_MS;
+  const deadline = Date.now() + readyTimeoutMs;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
       throw new Error(
@@ -127,15 +165,37 @@ async function waitForReady(
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     try {
-      return await get(port, "/", tls, Math.min(REQUEST_TIMEOUT_MS, remaining));
+      const res = await get(
+        port,
+        "/",
+        tls,
+        Math.min(REQUEST_TIMEOUT_MS, remaining),
+      );
+      if (Date.now() > deadline) {
+        throw new Error(
+          `Server on port ${port} responded after readiness deadline of ${readyTimeoutMs}ms`,
+        );
+      }
+      return res;
     } catch {
       const sleepMs = Math.min(100, Math.max(0, deadline - Date.now()));
       if (sleepMs > 0) await new Promise((done) => setTimeout(done, sleepMs));
     }
   }
   throw new Error(
-    `Server on port ${port} did not become ready within ${READY_TIMEOUT_MS}ms:\n${getLogs()}`,
+    `Server on port ${port} did not become ready within ${readyTimeoutMs}ms:\n${getLogs()}`,
   );
+}
+
+function buildNginxSmokeConfig(
+  tmp: string,
+  port: number,
+  server: string,
+  uid = process.getuid?.(),
+): string {
+  // R2-01: in root CI containers, nginx-light drops workers to www-data unless user root is set.
+  const userDirective = uid === 0 ? "user root; " : "";
+  return `${userDirective}pid ${tmp}/nginx.${port}.pid; error_log ${tmp}/error.${port}.log; events {} http { ${server} }`;
 }
 
 async function exercise(
@@ -279,11 +339,66 @@ describe("deployment samples", () => {
     30_000,
   );
 
+  it("bounds slow-drip readiness streams to the wall-clock deadline and stops child processes (ASTRA-04)", async () => {
+    const timers: Array<ReturnType<typeof setInterval>> = [];
+    const server = createHttpServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.write("x");
+      const pulse = setInterval(() => {
+        if (!res.destroyed) res.write("x");
+      }, 40);
+      timers.push(pulse);
+      res.on("close", () => clearInterval(pulse));
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("No loopback port");
+
+    let spawnedChild: ChildProcess | undefined;
+    const start = Date.now();
+    try {
+      await expect(
+        startWithPortRetry(async () => {
+          const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+          spawnedChild = child;
+          const getLogs = attachLogs(child);
+          return {
+            child,
+            getLogs,
+            run: () => waitForReady(addr.port, false, child, getLogs, 350),
+          };
+        }),
+      ).rejects.toThrow(/did not become ready within 350ms/);
+
+      const elapsed = Date.now() - start;
+      expect(elapsed).toBeLessThan(2_500);
+      expect(
+        spawnedChild?.exitCode !== null || spawnedChild?.signalCode !== null,
+      ).toBe(true);
+    } finally {
+      for (const t of timers) clearInterval(t);
+      server.closeAllConnections?.();
+      await new Promise<void>((done) => server.close(() => done()));
+    }
+  });
+
+  it("emits user root in nginx smoke config only when running as uid 0 (R2-01)", () => {
+    expect(buildNginxSmokeConfig("/tmp/smoke", 8443, "server {}", 0)).toMatch(
+      /^user root;\s+pid \/tmp\/smoke\/nginx\.8443\.pid;/,
+    );
+    expect(
+      buildNginxSmokeConfig("/tmp/smoke", 8443, "server {}", 1000),
+    ).not.toContain("user root");
+  });
+
   it.runIf(nginxGate.kind === "run")(
     "serves the built site and 404 document with nginx",
     async () => {
       const tmp = mkdtempSync(join(tmpdir(), "nginx-smoke-"));
       try {
+        if (process.getuid?.() === 0) chmodSync(tmp, 0o755);
         const dist = join(tmp, "dist");
         cpSync(join(root, ".build/dist"), dist, { recursive: true });
         const expected404 = readFileSync(join(dist, "404.html"), "utf8");
@@ -319,10 +434,7 @@ describe("deployment samples", () => {
             )
             .replace("/var/www/artagon-web/dist", dist);
           const config = join(tmp, `nginx.${port}.conf`);
-          writeFileSync(
-            config,
-            `pid ${tmp}/nginx.${port}.pid; error_log ${tmp}/error.${port}.log; events {} http { ${server} }`,
-          );
+          writeFileSync(config, buildNginxSmokeConfig(tmp, port, server));
           const testCfg = spawnSync(
             "nginx",
             ["-t", "-c", config, "-p", `${tmp}/`],

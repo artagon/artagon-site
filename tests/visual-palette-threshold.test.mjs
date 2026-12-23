@@ -84,22 +84,34 @@ function policyConfigErrors(sourceText) {
   const source = parseTypeScript(sourceText, "playwright.config.ts");
   const errors = [];
 
-  // F-29: verify VISUAL_SCREENSHOT_POLICY is bound by named import from
-  // ./tests/helpers/visual-screenshot-policy.ts and never shadowed locally.
+  // F-29 / ASTRA-05: verify VISUAL_SCREENSHOT_POLICY is bound by named import from
+  // ./tests/helpers/visual-screenshot-policy.ts (never shadowed) and track genuine
+  // @playwright/test `devices` imports.
   const importedNames = new Set();
+  const importedDevicesNames = new Set();
   for (const stmt of source.statements) {
     if (
-      ts.isImportDeclaration(stmt) &&
-      ts.isStringLiteral(stmt.moduleSpecifier) &&
-      stmt.moduleSpecifier.text ===
-        "./tests/helpers/visual-screenshot-policy.ts" &&
-      stmt.importClause?.namedBindings &&
-      ts.isNamedImports(stmt.importClause.namedBindings)
+      !ts.isImportDeclaration(stmt) ||
+      !ts.isStringLiteral(stmt.moduleSpecifier) ||
+      !stmt.importClause?.namedBindings ||
+      !ts.isNamedImports(stmt.importClause.namedBindings)
+    ) {
+      continue;
+    }
+    if (
+      stmt.moduleSpecifier.text === "./tests/helpers/visual-screenshot-policy.ts"
     ) {
       for (const spec of stmt.importClause.namedBindings.elements) {
         const imported = spec.propertyName?.text ?? spec.name.text;
         if (imported === "VISUAL_SCREENSHOT_POLICY") {
           importedNames.add(spec.name.text);
+        }
+      }
+    } else if (stmt.moduleSpecifier.text === "@playwright/test") {
+      for (const spec of stmt.importClause.namedBindings.elements) {
+        const imported = spec.propertyName?.text ?? spec.name.text;
+        if (imported === "devices") {
+          importedDevicesNames.add(spec.name.text);
         }
       }
     }
@@ -181,16 +193,16 @@ function policyConfigErrors(sourceText) {
     }
     for (const prop of resolved.properties) {
       if (ts.isSpreadAssignment(prop)) {
+        const isPlaywrightDevicesSpread =
+          ts.isElementAccessExpression(prop.expression) &&
+          ts.isIdentifier(prop.expression.expression) &&
+          importedDevicesNames.has(prop.expression.expression.text) &&
+          !initializers.has(prop.expression.expression.text);
+        if (isPlaywrightDevicesSpread) continue;
         const spreadTarget = resolveExpr(prop.expression, seen);
         if (spreadTarget && ts.isObjectLiteralExpression(spreadTarget)) {
           inspectProjectObject(spreadTarget, seen);
-        } else if (
-          !(
-            ts.isElementAccessExpression(prop.expression) &&
-            ts.isIdentifier(prop.expression.expression) &&
-            prop.expression.expression.text === "devices"
-          )
-        ) {
+        } else {
           errors.push(
             "playwright.config.ts projects[] must not spread unverified objects that could override expect",
           );
@@ -206,10 +218,17 @@ function policyConfigErrors(sourceText) {
   };
 
   const projectsProperty = objectProperty(config, "projects");
-  if (projectsProperty && ts.isPropertyAssignment(projectsProperty)) {
-    const projectsArray = resolveExpr(projectsProperty.initializer);
+  if (projectsProperty) {
+    const projectsExpr = ts.isPropertyAssignment(projectsProperty)
+      ? projectsProperty.initializer
+      : ts.isShorthandPropertyAssignment(projectsProperty)
+        ? projectsProperty.name
+        : null;
+    const projectsArray = projectsExpr ? resolveExpr(projectsExpr) : null;
     if (!projectsArray || !ts.isArrayLiteralExpression(projectsArray)) {
-      errors.push("playwright.config.ts projects must be an inspectable array literal");
+      errors.push(
+        "playwright.config.ts projects must be an inspectable array literal",
+      );
     } else {
       for (const element of projectsArray.elements) {
         if (ts.isSpreadElement(element)) {
@@ -426,6 +445,28 @@ test("policy guard rejects unimported/shadowed VISUAL_SCREENSHOT_POLICY and proj
     });
   `;
   assert.match(policyConfigErrors(spreadOverride).join("\n"), /projects\[\]/);
+
+  const shorthandProjects = `
+    import { VISUAL_SCREENSHOT_POLICY } from "./tests/helpers/visual-screenshot-policy.ts";
+    const chrome = { name: "chromium", expect: { toHaveScreenshot: { threshold: 0.5 } } };
+    const projects = [chrome];
+    export default defineConfig({
+      expect: { toHaveScreenshot: VISUAL_SCREENSHOT_POLICY },
+      projects,
+    });
+  `;
+  assert.match(policyConfigErrors(shorthandProjects).join("\n"), /projects\[\]/);
+
+  const localDevicesSpread = `
+    import { VISUAL_SCREENSHOT_POLICY } from "./tests/helpers/visual-screenshot-policy.ts";
+    const chrome = { name: "chromium", expect: { toHaveScreenshot: { threshold: 0.5 } } };
+    const devices = { x: chrome };
+    export default defineConfig({
+      expect: { toHaveScreenshot: VISUAL_SCREENSHOT_POLICY },
+      projects: [{ ...devices["x"] }],
+    });
+  `;
+  assert.match(policyConfigErrors(localDevicesSpread).join("\n"), /projects\[\]/);
 });
 
 for (const option of FORBIDDEN_SCREENSHOT_OPTIONS) {

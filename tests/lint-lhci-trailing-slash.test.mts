@@ -105,8 +105,9 @@ function assertWorkflow(body: string) {
   const startStamp = steps[startIdx]!;
   expect(startStamp.if).toBeUndefined();
   expect(startStamp["continue-on-error"]).toBeUndefined();
-  expect(startStamp.run?.trim()).toMatch(
-    /^node -e .*\bLHCI_REPORT_STARTED_AT=.*>>\s*"\$GITHUB_ENV"$/,
+  // ASTRA-03: pin the exact millisecond timestamp command so seconds-unit drift fails closed.
+  expect(startStamp.run?.trim()).toBe(
+    `node -e 'process.stdout.write("LHCI_REPORT_STARTED_AT=" + Date.now() + "\\n")' >> "$GITHUB_ENV"`,
   );
 
   const runLhci = steps[runIdx]!;
@@ -138,6 +139,21 @@ function hasActiveTrailingSlashNever(sourceText: string): boolean {
     true,
     ts.ScriptKind.TS,
   );
+  // Collect top-level string-literal const bindings so computed keys resolve accurately.
+  const constStrings = new Map<string, string>();
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    if ((stmt.declarationList.flags & ts.NodeFlags.Const) === 0) continue;
+    for (const decl of stmt.declarationList.declarations) {
+      if (
+        ts.isIdentifier(decl.name) &&
+        decl.initializer &&
+        ts.isStringLiteralLike(decl.initializer)
+      ) {
+        constStrings.set(decl.name.text, decl.initializer.text);
+      }
+    }
+  }
   // ASTRA-06: inspect only the exported default config object (unwrapping defineConfig).
   for (const stmt of sf.statements) {
     if (!ts.isExportAssignment(stmt) || stmt.isExportEquals) continue;
@@ -160,12 +176,30 @@ function hasActiveTrailingSlashNever(sourceText: string): boolean {
         effective = null;
         continue;
       }
-      if (
-        ts.isPropertyAssignment(prop) &&
-        ((ts.isIdentifier(prop.name) && prop.name.text === "trailingSlash") ||
-          (ts.isStringLiteralLike(prop.name) &&
-            prop.name.text === "trailingSlash"))
-      ) {
+      if (ts.isShorthandPropertyAssignment(prop)) {
+        if (prop.name.text === "trailingSlash") {
+          effective = constStrings.get(prop.name.text) ?? null;
+        }
+        continue;
+      }
+      if (!ts.isPropertyAssignment(prop)) continue;
+      let key: string | null = null;
+      if (ts.isIdentifier(prop.name) || ts.isStringLiteralLike(prop.name)) {
+        key = prop.name.text;
+      } else if (ts.isComputedPropertyName(prop.name)) {
+        let keyExpr = prop.name.expression;
+        while (ts.isParenthesizedExpression(keyExpr)) keyExpr = keyExpr.expression;
+        if (ts.isStringLiteralLike(keyExpr)) {
+          key = keyExpr.text;
+        } else if (ts.isIdentifier(keyExpr) && constStrings.has(keyExpr.text)) {
+          key = constStrings.get(keyExpr.text)!;
+        } else {
+          // Unresolved computed key could override an earlier trailingSlash entry.
+          effective = null;
+          continue;
+        }
+      }
+      if (key === "trailingSlash") {
         effective = ts.isStringLiteralLike(prop.initializer)
           ? prop.initializer.text
           : null;
@@ -251,6 +285,21 @@ describe("LHCI URLs vs astro.config trailingSlash (pt195)", () => {
         'export default defineConfig({ trailingSlash: "never", ...override });\n',
       ),
     ).toBe(false);
+    expect(
+      hasActiveTrailingSlashNever(
+        'const key: string = "trailingSlash";\nexport default defineConfig({ trailingSlash: "never", [key]: "always" });\n',
+      ),
+    ).toBe(false);
+    expect(
+      hasActiveTrailingSlashNever(
+        'const dyn = getKey();\nexport default defineConfig({ trailingSlash: "never", [dyn]: "always" });\n',
+      ),
+    ).toBe(false);
+    expect(
+      hasActiveTrailingSlashNever(
+        'export default defineConfig({ trailingSlash: "never", ["trailingSlash"]: "always" });\n',
+      ),
+    ).toBe(false);
   });
 
   test("lighthouserc.json non-root URLs have no trailing slash", () => {
@@ -319,6 +368,11 @@ describe("LHCI static collection contract", () => {
           "run: npx --no-install vitest run tests/lint-lhci-trailing-slash.test.mts",
           "run: echo tests/lint-lhci-trailing-slash.test.mts",
         ),
+      ),
+    ).toThrow();
+    expect(() =>
+      assertWorkflow(
+        workflow.replace("Date.now()", "Math.floor(Date.now() / 1000)"),
       ),
     ).toThrow();
     const body = readFileSync(README, "utf8");

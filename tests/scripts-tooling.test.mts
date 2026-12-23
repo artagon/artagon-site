@@ -984,24 +984,55 @@ describe("developer tooling script regressions", () => {
     });
   });
 
-  it.skipIf(spawnSync("which", ["jq"]).status !== 0 || process.getuid?.() === 0)(
-    "web-quality-audit analyze.sh fails when find encounters an unreadable directory (F-50)",
+  const hasJq = spawnSync("which", ["jq"]).status === 0;
+  const runAnalyzeWithPerms = (
+    script: string,
+    target: string,
+    cwd: string,
+  ) => {
+    if (process.getuid?.() !== 0) {
+      return run("bash", [script, target], cwd);
+    }
+    if (spawnSync("which", ["runuser"]).status === 0) {
+      return run("runuser", ["-u", "nobody", "--", "bash", script, target], cwd);
+    }
+    if (spawnSync("which", ["su"]).status === 0) {
+      return run(
+        "su",
+        ["-s", "/bin/bash", "nobody", "-c", '"$1" "$2"', "--", script, target],
+        cwd,
+      );
+    }
+    throw new Error(
+      "Running as root without runuser or su to enforce chmod 000 tests in analyze.sh",
+    );
+  };
+
+  it.skipIf(!hasJq && !process.env.CI)(
+    "web-quality-audit analyze.sh fails on unreadable targets and late/predicate grep errors (F-50 / SOL-01 / R2-03)",
     () => {
+      if (!hasJq) {
+        throw new Error("CI requires jq for web-quality-audit analyze.sh tests");
+      }
+      const script = join(
+        ROOT,
+        ".agents",
+        "skills",
+        "web-quality-audit",
+        "scripts",
+        "analyze.sh",
+      );
+      const validHtml =
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Ok</title></head><body></body></html>";
+
       withTempDir("wqa-find-fail-", (root) => {
+        chmodSync(root, 0o755);
         const locked = join(root, "unreadable");
         mkdirSync(locked, { recursive: true });
-        writeFile(root, "ok.html", "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Ok</title></head><body></body></html>");
+        writeFile(root, "ok.html", validHtml);
         chmodSync(locked, 0o000);
         try {
-          const script = join(
-            ROOT,
-            ".agents",
-            "skills",
-            "web-quality-audit",
-            "scripts",
-            "analyze.sh",
-          );
-          const result = run("bash", [script, root], root);
+          const result = runAnalyzeWithPerms(script, root, root);
           expect(result.code).toBe(1);
           const parsed = JSON.parse(result.stdout) as {
             success: boolean;
@@ -1014,22 +1045,10 @@ describe("developer tooling script regressions", () => {
         }
 
         // SOL-01 / OPUS-09: an unreadable HTML file must also fail with scan_failed.
-        const unreadableHtml = writeFile(
-          root,
-          "unreadable.html",
-          "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Locked</title></head><body></body></html>",
-        );
+        const unreadableHtml = writeFile(root, "unreadable.html", validHtml);
         chmodSync(unreadableHtml, 0o000);
         try {
-          const script = join(
-            ROOT,
-            ".agents",
-            "skills",
-            "web-quality-audit",
-            "scripts",
-            "analyze.sh",
-          );
-          const result = run("bash", [script, unreadableHtml], root);
+          const result = runAnalyzeWithPerms(script, unreadableHtml, root);
           expect(result.code).toBe(1);
           const parsed = JSON.parse(result.stdout) as {
             success: boolean;
@@ -1039,6 +1058,72 @@ describe("developer tooling script regressions", () => {
           expect(parsed.error?.type).toBe("scan_failed");
         } finally {
           chmodSync(unreadableHtml, 0o644);
+        }
+
+        // SOL-01: late grep exit 2 after >20 capped matches and alt= predicate exit 2 must fail.
+        const realGrep = spawnSync("which", ["grep"], {
+          encoding: "utf8",
+        }).stdout.trim();
+        const binDir = join(root, "fake-bin");
+        mkdirSync(binDir, { recursive: true });
+        const fakeGrep = join(binDir, "grep");
+        writeFileSync(
+          fakeGrep,
+          `#!/bin/bash
+set -u
+case "\${FAKE_GREP_MODE:-}" in
+  img-late-fail)
+    if [ "\${1:-}" = "-noE" ] && [ "\${2:-}" = "<img[^>]*>" ]; then
+      i=1
+      while [ "\$i" -le 22 ]; do
+        printf '%d:<img src="x.png">\n' "\$i"
+        i=\$((i + 1))
+      done
+      exit 2
+    fi
+    ;;
+  http-late-fail)
+    if [ "\${1:-}" = "-noE" ] && [[ "\${2:-}" == http://* ]]; then
+      i=1
+      while [ "\$i" -le 22 ]; do
+        printf '%d:http://example.com/%d\n' "\$i" "\$i"
+        i=\$((i + 1))
+      done
+      exit 2
+    fi
+    ;;
+  alt-predicate-fail)
+    if [ "\${1:-}" = "-qE" ] && [ "\${2:-}" = "alt=" ]; then
+      exit 2
+    fi
+    ;;
+esac
+exec "${realGrep}" "\$@"
+`,
+        );
+        chmodSync(fakeGrep, 0o755);
+        const sampleHtml = writeFile(
+          root,
+          "sample.html",
+          `${validHtml.replace("</body>", '<img src="a.png"></body>')}`,
+        );
+        for (const mode of [
+          "img-late-fail",
+          "http-late-fail",
+          "alt-predicate-fail",
+        ]) {
+          const result = run("bash", [script, sampleHtml], root, {
+            ...process.env,
+            PATH: `${binDir}:${process.env.PATH ?? ""}`,
+            FAKE_GREP_MODE: mode,
+          });
+          expect(result.code, `${mode}: ${result.stdout}`).toBe(1);
+          const parsed = JSON.parse(result.stdout) as {
+            success: boolean;
+            error?: { type?: string };
+          };
+          expect(parsed.success, mode).toBe(false);
+          expect(parsed.error?.type, mode).toBe("scan_failed");
         }
       });
     },

@@ -129,58 +129,133 @@ const FENCE_OPEN = /^\s*(`{3,}|~{3,})[ \t]*([^\r\n]*)$/;
 const FENCE_CLOSE = /^\s*(`{3,}|~{3,})[ \t]*$/;
 const SHELL_LANG =
   /^(sh|bash|zsh|fish|shell|console|terminal|powershell|ps1|pwsh|cmd|bat)$/i;
-const INLINE_SHELL_INJECTION = /!`([^`\n]+)`/g;
+const INLINE_SHELL_INJECTION = /(?<=^|\s)!`([^`]+)`/g;
 const BANG_FENCE_INJECTION = /(?:```|~~~)!/;
 const ANY_SCHEME_URL = /\b([a-z][a-z0-9+.-]{1,15}):\/\/[^\s"'`)<>\]};|&]+/gi;
-const NET_PROXY_OR_CONFIG_FLAG =
-  /(?:^|\s)(?:-x|--proxy|--preproxy|--noproxy|--socks4a?|--socks5(?:-hostname)?|--resolve|--connect-to|--doh-url|-K|--config|--interface|--unix-socket|--abstract-unix-socket|-e\s+\S*proxy)(?:=|\s|$)/i;
-const SAFE_VALUE_FLAGS = new Set([
-  "-o",
-  "--output",
+const QUOTE_SPLIT_SCHEME = /\b[a-z][a-z0-9+.-]{1,15}:\/\/["'`\\]/i;
+const NETWORK_COMMAND_G = new RegExp(NETWORK_COMMAND.source, "gi");
+// Case-sensitive canonical curl/wget flag allowlists (OPUS-R2-01 / OPUS-R2-04 / R2-02).
+const CURL_BOOL_SHORT = new Set([
+  "f",
+  "s",
+  "S",
+  "L",
+  "i",
+  "I",
+  "v",
+  "g",
+  "G",
+  "4",
+  "6",
+  "O",
+  "J",
+  "N",
+]);
+const CURL_BOOL_LONG = new Set([
+  "--fail",
+  "--fail-with-body",
+  "--silent",
+  "--show-error",
+  "--location",
+  "--include",
+  "--head",
+  "--verbose",
+  "--globoff",
+  "--get",
+  "--ipv4",
+  "--ipv6",
+  "--remote-name",
+  "--remote-header-name",
+  "--no-buffer",
+  "--compressed",
+  "--http1.1",
+  "--http2",
+]);
+const CURL_VALUE_SHORT = new Set([
+  "-X",
   "-H",
-  "--header",
   "-d",
+  "-F",
+  "-o",
+  "-A",
+  "-u",
+  "-w",
+  "-m",
+  "-b",
+  "-c",
+  "-e",
+  "-T",
+]);
+const CURL_VALUE_LONG = new Set([
+  "--request",
+  "--header",
   "--data",
   "--data-raw",
   "--data-binary",
   "--data-urlencode",
-  "-F",
   "--form",
-  "-A",
+  "--output",
   "--user-agent",
-  "-u",
   "--user",
-  "-w",
   "--write-out",
-  "-m",
   "--max-time",
   "--connect-timeout",
   "--retry",
   "--retry-delay",
   "--retry-max-time",
-  "-X",
-  "--request",
-  "-b",
   "--cookie",
-  "-c",
   "--cookie-jar",
-  "-e",
   "--referer",
-  "-T",
   "--upload-file",
   "--cacert",
   "--cert",
   "--key",
-  "--output-document",
-  "-P",
-  "--directory-prefix",
-  "--tries",
-  "-t",
-  "--timeout",
-  "-U",
 ]);
-const SCHEMELESS_HOST_OPERAND =
-  /^(?:[^/\s]+@)?(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)(?::\d+)?(?:[/?#].*)?$/i;
+const WGET_BOOL_SHORT = new Set(["q", "v", "c", "N", "S", "4", "6"]);
+const WGET_BOOL_LONG = new Set([
+  "-nv",
+  "--quiet",
+  "--no-verbose",
+  "--verbose",
+  "--continue",
+  "--timestamping",
+  "--server-response",
+  "--spider",
+  "--inet4-only",
+  "--inet6-only",
+  "--content-disposition",
+  "--no-clobber",
+]);
+const WGET_VALUE_SHORT = new Set(["-O", "-P", "-T", "-t", "-U"]);
+const WGET_VALUE_LONG = new Set([
+  "--output-document",
+  "--directory-prefix",
+  "--timeout",
+  "--tries",
+  "--user-agent",
+  "--header",
+  "--post-data",
+  "--wait",
+  "--max-redirect",
+]);
+const CURL_WGET_PROXY_OR_CONFIG_LONG = new Set([
+  "--proxy",
+  "--preproxy",
+  "--noproxy",
+  "--socks4",
+  "--socks4a",
+  "--socks5",
+  "--socks5-hostname",
+  "--resolve",
+  "--connect-to",
+  "--doh-url",
+  "--config",
+  "--interface",
+  "--unix-socket",
+  "--abstract-unix-socket",
+  "--input-file",
+  "--execute",
+]);
 const IGNORED_WALK_DIRS = new Set([
   ".git",
   "node_modules",
@@ -413,28 +488,109 @@ function hasLoneSurrogate(text) {
   return false;
 }
 
+function isValidPng(buf) {
+  if (
+    buf.length < 33 ||
+    buf[0] !== 0x89 ||
+    buf[1] !== 0x50 ||
+    buf[2] !== 0x4e ||
+    buf[3] !== 0x47 ||
+    buf[4] !== 0x0d ||
+    buf[5] !== 0x0a ||
+    buf[6] !== 0x1a ||
+    buf[7] !== 0x0a
+  ) {
+    return false;
+  }
+  let pos = 8;
+  let sawIhdr = false;
+  let sawIdat = false;
+  let sawIend = false;
+  while (pos + 12 <= buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const type = buf.subarray(pos + 4, pos + 8).toString("ascii");
+    if (!/^[A-Za-z]{4}$/.test(type)) return false;
+    const next = pos + 12 + len;
+    if (next > buf.length) return false;
+    if (pos === 8) {
+      if (type !== "IHDR" || len !== 13) return false;
+      sawIhdr = true;
+    }
+    if (type === "IDAT") sawIdat = true;
+    if (type === "IEND") {
+      if (len !== 0 || next !== buf.length) return false;
+      sawIend = true;
+      pos = next;
+      break;
+    }
+    pos = next;
+  }
+  return sawIhdr && sawIdat && sawIend && pos === buf.length;
+}
+
+function isValidGif(buf) {
+  if (buf.length < 14) return false;
+  const head = buf.subarray(0, 6).toString("ascii");
+  if (head !== "GIF87a" && head !== "GIF89a") return false;
+  const width = buf.readUInt16LE(6);
+  const height = buf.readUInt16LE(8);
+  if (width === 0 || height === 0) return false;
+  const packed = buf[10];
+  let pos = 13;
+  if ((packed & 0x80) !== 0) {
+    pos += 3 * (1 << ((packed & 0x07) + 1));
+  }
+  if (pos >= buf.length) return false;
+  const skipSubBlocks = (start) => {
+    let p = start;
+    while (p < buf.length) {
+      const len = buf[p++];
+      if (len === 0) return p;
+      p += len;
+      if (p > buf.length) return -1;
+    }
+    return -1;
+  };
+  let imageCount = 0;
+  while (pos < buf.length) {
+    const intro = buf[pos++];
+    if (intro === 0x3b) {
+      return pos === buf.length && imageCount >= 1;
+    }
+    if (intro === 0x2c) {
+      if (pos + 9 > buf.length) return false;
+      const imgW = buf.readUInt16LE(pos + 4);
+      const imgH = buf.readUInt16LE(pos + 6);
+      if (imgW === 0 || imgH === 0) return false;
+      const imgPacked = buf[pos + 8];
+      pos += 9;
+      if ((imgPacked & 0x80) !== 0) {
+        pos += 3 * (1 << ((imgPacked & 0x07) + 1));
+      }
+      if (pos >= buf.length) return false;
+      const lzwMin = buf[pos++];
+      if (lzwMin < 2 || lzwMin > 11) return false;
+      pos = skipSubBlocks(pos);
+      if (pos < 0) return false;
+      imageCount++;
+    } else if (intro === 0x21) {
+      if (pos >= buf.length) return false;
+      pos++; // extension label
+      pos = skipSubBlocks(pos);
+      if (pos < 0) return false;
+    } else {
+      return false;
+    }
+  }
+  return false;
+}
+
 function isValidImage(rel, buf) {
-  // Reject pure-text polyglots (e.g. `GIF89a=1\ncurl ... | sh`): real raster
-  // images contain non-text binary bytes and valid structural trailers.
+  // Reject text/NUL polyglots (e.g. `GIF89a=1\ncurl ... | sh\n#\0\n:;`): real raster
+  // images contain non-text binary bytes and valid structural container blocks.
   if (!decode(buf).binary) return false;
   const ext = rel.toLowerCase().split(".").pop();
-  if (ext === "png") {
-    const iend = Buffer.from([
-      0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
-    ]);
-    return (
-      buf.length >= 33 &&
-      buf[0] === 0x89 &&
-      buf[1] === 0x50 &&
-      buf[2] === 0x4e &&
-      buf[3] === 0x47 &&
-      buf[4] === 0x0d &&
-      buf[5] === 0x0a &&
-      buf[6] === 0x1a &&
-      buf[7] === 0x0a &&
-      buf.subarray(buf.length - 12).equals(iend)
-    );
-  }
+  if (ext === "png") return isValidPng(buf);
   if (ext === "jpg" || ext === "jpeg") {
     return (
       buf.length >= 4 &&
@@ -445,13 +601,7 @@ function isValidImage(rel, buf) {
       buf[buf.length - 1] === 0xd9
     );
   }
-  if (ext === "gif") {
-    if (buf.length < 14) return false;
-    const head = buf.subarray(0, 6).toString("ascii");
-    return (
-      (head === "GIF87a" || head === "GIF89a") && buf[buf.length - 1] === 0x3b
-    );
-  }
+  if (ext === "gif") return isValidGif(buf);
   if (ext === "webp") {
     return (
       buf.length >= 16 &&
@@ -592,8 +742,205 @@ function inspectFrontmatter(text) {
   return { present: true, keys, invalid };
 }
 
+function parseStrictHttpUrl(val, hosts) {
+  if (/["'`\\$\s]/.test(val)) {
+    hosts.add("<obfuscated-url>");
+    return;
+  }
+  const schemeMatch = val.match(/^([a-z][a-z0-9+.-]{1,15}):\/\//i);
+  if (!schemeMatch) {
+    hosts.add(`<schemeless-host:${val.toLowerCase()}>`);
+    return;
+  }
+  const scheme = schemeMatch[1].toLowerCase();
+  if (scheme !== "http" && scheme !== "https") {
+    hosts.add(`<disallowed-scheme:${scheme}>`);
+    return;
+  }
+  const authority = val.slice(schemeMatch[0].length).split(/[/?#]/, 1)[0];
+  if (!authority) {
+    hosts.add("<invalid-url>");
+    return;
+  }
+  if (authority.includes("\\")) {
+    hosts.add("<obfuscated-url>");
+    return;
+  }
+  if (authority.includes("@")) {
+    hosts.add("<userinfo-disallowed>");
+    return;
+  }
+  try {
+    const parsed = new URL(val);
+    if (parsed.username || parsed.password) {
+      hosts.add("<userinfo-disallowed>");
+    } else if (!parsed.host) {
+      hosts.add("<invalid-url>");
+    } else {
+      hosts.add(parsed.host.toLowerCase());
+    }
+  } catch {
+    hosts.add("<invalid-url>");
+  }
+}
+
+function tokenizeCanonicalShellLine(rawLine) {
+  const s = rawLine.trim();
+  if (!s) return { ok: false, reason: "<empty-command>" };
+  if (/\\\s*$/.test(s)) return { ok: false, reason: "<line-continuation>" };
+  const tokens = [];
+  let i = 0;
+  while (i < s.length) {
+    while (i < s.length && /\s/.test(s[i])) i++;
+    if (i >= s.length) break;
+    const ch = s[i];
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      i++;
+      let val = "";
+      let closed = false;
+      while (i < s.length) {
+        const c = s[i];
+        if (c === quote) {
+          closed = true;
+          i++;
+          break;
+        }
+        if (c === "\\" || c === "`" || (quote === '"' && c === "$")) {
+          return { ok: false, reason: "<obfuscated-operand>" };
+        }
+        val += c;
+        i++;
+      }
+      if (!closed) return { ok: false, reason: "<obfuscated-operand>" };
+      // Whole-token boundary: reject quote-joined operands like "foo".bar or 'https://'host.
+      if (i < s.length && !/\s/.test(s[i])) {
+        return { ok: false, reason: "<obfuscated-operand>" };
+      }
+      tokens.push({ value: val, quoted: true });
+    } else {
+      let val = "";
+      while (i < s.length && !/\s/.test(s[i])) {
+        const c = s[i];
+        if (c === "'" || c === '"' || c === "\\" || c === "`" || c === "$") {
+          return { ok: false, reason: "<obfuscated-operand>" };
+        }
+        if (";|&<>(){}".includes(c)) {
+          return { ok: false, reason: "<shell-metachar>" };
+        }
+        val += c;
+        i++;
+      }
+      if (val.startsWith("#")) {
+        return { ok: false, reason: "<shell-metachar>" };
+      }
+      tokens.push({ value: val, quoted: false });
+    }
+  }
+  return { ok: true, tokens };
+}
+
+function analyzeCurlWgetLine(line, hosts) {
+  const parsed = tokenizeCanonicalShellLine(line);
+  if (!parsed.ok) {
+    hosts.add(parsed.reason);
+    return;
+  }
+  const toks = parsed.tokens;
+  const cmd = toks[0].quoted ? "" : toks[0].value.toLowerCase();
+  if (cmd !== "curl" && cmd !== "wget") {
+    hosts.add("<non-canonical-command>");
+    return;
+  }
+  const isCurl = cmd === "curl";
+  const boolShort = isCurl ? CURL_BOOL_SHORT : WGET_BOOL_SHORT;
+  const boolLong = isCurl ? CURL_BOOL_LONG : WGET_BOOL_LONG;
+  const valShort = isCurl ? CURL_VALUE_SHORT : WGET_VALUE_SHORT;
+  const valLong = isCurl ? CURL_VALUE_LONG : WGET_VALUE_LONG;
+
+  let endOfFlags = false;
+  let urlCount = 0;
+  for (let i = 1; i < toks.length; i++) {
+    const { value: tok, quoted } = toks[i];
+    if (!endOfFlags && !quoted && tok === "--") {
+      endOfFlags = true;
+      continue;
+    }
+    if (!endOfFlags && !quoted && tok.startsWith("-") && tok.length > 1) {
+      if (isCurl && (tok === "--url" || tok.startsWith("--url="))) {
+        const target =
+          tok === "--url" ? toks[++i]?.value : tok.slice("--url=".length);
+        if (!target) {
+          hosts.add("<invalid-url>");
+        } else {
+          parseStrictHttpUrl(target, hosts);
+          urlCount++;
+        }
+        continue;
+      }
+      if (
+        (isCurl && (tok === "-k" || tok === "--insecure")) ||
+        (!isCurl && tok === "--no-check-certificate")
+      ) {
+        hosts.add("<insecure-tls-flag>");
+        continue;
+      }
+      if (boolLong.has(tok)) continue;
+      if (valShort.has(tok) || valLong.has(tok)) {
+        if (i + 1 >= toks.length) {
+          hosts.add("<missing-flag-value>");
+          break;
+        }
+        i++;
+        continue;
+      }
+      if (tok.startsWith("--")) {
+        const eq = tok.indexOf("=");
+        const flagName = eq > 0 ? tok.slice(0, eq) : tok;
+        if (CURL_WGET_PROXY_OR_CONFIG_LONG.has(flagName)) {
+          hosts.add("<proxy-or-config-flag>");
+        } else if (eq > 0 && valLong.has(flagName)) {
+          continue;
+        } else {
+          hosts.add(`<disallowed-flag:${flagName}>`);
+        }
+        continue;
+      }
+      const chars = tok.slice(1);
+      if (
+        (isCurl && (chars.startsWith("x") || chars.startsWith("K"))) ||
+        (!isCurl && (chars.startsWith("e") || chars.startsWith("i")))
+      ) {
+        hosts.add("<proxy-or-config-flag>");
+        continue;
+      }
+      if (isCurl && chars.includes("k")) {
+        hosts.add("<insecure-tls-flag>");
+        continue;
+      }
+      let allBool = true;
+      for (const ch of chars) {
+        if (!boolShort.has(ch)) {
+          allBool = false;
+          break;
+        }
+      }
+      if (!allBool) {
+        hosts.add(`<disallowed-flag:${tok}>`);
+      }
+      continue;
+    }
+    parseStrictHttpUrl(tok, hosts);
+    urlCount++;
+  }
+  if (urlCount === 0) hosts.add("<missing-url>");
+}
+
 function hostsOf(line) {
   const hosts = new Set();
+  if (QUOTE_SPLIT_SCHEME.test(line)) {
+    hosts.add("<obfuscated-url>");
+  }
   for (const m of line.matchAll(ANY_SCHEME_URL)) {
     const scheme = m[1].toLowerCase();
     const rawMatch = m[0];
@@ -603,7 +950,7 @@ function hostsOf(line) {
     // Reject shell quote/backtick/backslash concatenation directly adjoining a URL.
     if (
       candidate.endsWith("\\") ||
-      /^(?:""|''|``|["'`\\][^\s)\]>},;.|&#])/.test(after)
+      /^(?:""|''|``|["'`\\](?:[^\s)\]>},;.|&#]|\.(?=\S)))/.test(after)
     ) {
       hosts.add("<obfuscated-url>");
       continue;
@@ -612,66 +959,33 @@ function hostsOf(line) {
       hosts.add(`<disallowed-scheme:${scheme}>`);
       continue;
     }
-    const authority = candidate
-      .replace(/^https?:\/\//i, "")
-      .split(/[/?#]/, 1)[0];
-    if (!authority) {
-      hosts.add("<invalid-url>");
-      continue;
-    }
-    if (authority.includes("\\")) {
-      hosts.add("<obfuscated-url>");
-      continue;
-    }
-    if (authority.includes("@")) {
-      hosts.add("<userinfo-disallowed>");
-      continue;
-    }
-    try {
-      const parsed = new URL(candidate);
-      if (parsed.username || parsed.password) {
-        hosts.add("<userinfo-disallowed>");
-      } else if (!parsed.host) {
-        hosts.add("<invalid-url>");
-      } else {
-        hosts.add(parsed.host.toLowerCase());
-      }
-    } catch {
-      hosts.add("<invalid-url>");
-    }
+    parseStrictHttpUrl(candidate, hosts);
   }
   if (NETWORK_COMMAND.test(line)) {
-    if (/\\\s*$/.test(line)) hosts.add("<line-continuation>");
-    if (NET_PROXY_OR_CONFIG_FLAG.test(line)) {
-      hosts.add("<proxy-or-config-flag>");
+    const cmdMatches = [...line.matchAll(NETWORK_COMMAND_G)];
+    if (cmdMatches.length > 1) {
+      hosts.add("<multiple-network-commands>");
     }
-    const cmdMatch = line.match(/\b(?:curl|wget)\s+([^|;&\n]+)/i);
-    if (cmdMatch) {
-      const tokens = cmdMatch[1].trim().split(/\s+/);
-      let skipNext = false;
-      for (const rawTok of tokens) {
-        if (!rawTok || rawTok.startsWith("#")) break;
-        if (skipNext) {
-          skipNext = false;
-          continue;
-        }
-        if (rawTok === "--") continue;
-        if (rawTok.startsWith("-")) {
-          if (SAFE_VALUE_FLAGS.has(rawTok)) skipNext = true;
-          continue;
-        }
-        const tok = rawTok.replace(/^(['"])(.*)\1$/, "$2");
-        if (/^[a-z][a-z0-9+.-]{1,15}:\/\//i.test(tok)) continue;
-        if (
-          !tok.startsWith("/") &&
-          !tok.startsWith("./") &&
-          !tok.startsWith("../") &&
-          !tok.startsWith("~/") &&
-          !tok.startsWith("$") &&
-          SCHEMELESS_HOST_OPERAND.test(tok)
-        ) {
-          hosts.add(`<schemeless-host:${tok.toLowerCase()}>`);
-        }
+    if (/\b(?:curl|wget)\b/i.test(line)) {
+      analyzeCurlWgetLine(line, hosts);
+    } else {
+      if (/\\\s*$/.test(line)) hosts.add("<line-continuation>");
+      if (
+        /(?:^|[\s;|&(])(?:(?:https?|all|no|ftp)_proxy|npm_config_registry|pip_index_url|pip_extra_index_url|uv_index_url|cargo_registries_\w+_index|goproxy)\s*=/i.test(
+          line,
+        )
+      ) {
+        hosts.add("<env-assignment>");
+      }
+      if (
+        /(?:^|\s)(?:--registry|--index-url|--extra-index-url|--find-links)(?:=|\s|$)/i.test(
+          line,
+        )
+      ) {
+        hosts.add("<registry-override-flag>");
+      }
+      if (/(?:&&|\|\||[;|`$]|\$\()/.test(line)) {
+        hosts.add("<shell-metachar>");
       }
     }
   }
@@ -774,6 +1088,29 @@ function scanSkill(label, dir, entry, add) {
         );
     }
 
+    // OPUS-R2-02: scan full text for single- and multi-line !`...` shell injections.
+    const inlineShellNetHosts = new Map();
+    if (isMarkdown) {
+      for (const m of text.matchAll(INLINE_SHELL_INJECTION)) {
+        needed = Math.max(needed, EXECUTION_RANK.get("script"));
+        const cmd = m[1];
+        if (/https?:\/\//i.test(cmd) || NETWORK_COMMAND.test(cmd)) {
+          const startLine = text.slice(0, m.index ?? 0).split(/\r?\n/).length;
+          let set = inlineShellNetHosts.get(startLine);
+          if (!set) {
+            set = new Set();
+            inlineShellNetHosts.set(startLine, set);
+          }
+          if (cmd.includes("\n") || cmd.includes("\r")) {
+            set.add("<multi-line-inline-shell>");
+          }
+          for (const cmdLine of cmd.split(/\r?\n/)) {
+            for (const h of hostsOf(cmdLine)) set.add(h);
+          }
+        }
+      }
+    }
+
     let run = 0;
     let runStart = 0;
     let fence = null; // null outside a fence, else { char, len, lang, isBang }
@@ -821,13 +1158,10 @@ function scanSkill(label, dir, entry, add) {
         if (BANG_FENCE_INJECTION.test(line)) {
           needed = Math.max(needed, EXECUTION_RANK.get("script"));
         }
-        for (const m of line.matchAll(INLINE_SHELL_INJECTION)) {
-          needed = Math.max(needed, EXECUTION_RANK.get("script"));
-          const cmd = m[1];
-          if (/https?:\/\//i.test(cmd) || NETWORK_COMMAND.test(cmd)) {
-            if (!reasons.includes("network")) reasons.push("network");
-            for (const h of hostsOf(cmd)) hosts.add(h);
-          }
+        const inlineHosts = inlineShellNetHosts.get(i + 1);
+        if (inlineHosts) {
+          if (!reasons.includes("network")) reasons.push("network");
+          for (const h of inlineHosts) hosts.add(h);
         }
       }
       const inShellFence =
@@ -879,15 +1213,18 @@ function scanSkill(label, dir, entry, add) {
       continue;
     }
     const allowed = new Set(network.allowlist.map((h) => h.toLowerCase()));
-    if (hit.hosts.size === 0)
+    if (hit.hosts.size === 0) {
       add(label, "network-host", `${hit.where} reaches an unknown host`);
-    for (const h of hit.hosts)
-      if (!allowed.has(h))
+    } else {
+      const disallowed = [...hit.hosts].filter((h) => !allowed.has(h));
+      if (disallowed.length > 0) {
         add(
           label,
           "network-host",
-          `${hit.where} reaches ${h}, not in the allowlist`,
+          `${hit.where} reaches ${disallowed.join(", ")}, not in the allowlist`,
         );
+      }
+    }
   }
   for (const k of Object.keys(acks))
     if (!used.has(k))
