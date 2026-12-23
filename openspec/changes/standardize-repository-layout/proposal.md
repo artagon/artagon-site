@@ -1,6 +1,6 @@
 ## Why
 
-The application already follows Astro's source and public-asset conventions, but authoring templates, local scratch, generated verification reports, and historical prose have unclear ownership. The approved PR 0–12 cleanup plan addresses those concrete problems while preserving deployment, security, test, and evidence contracts.
+The application already follows Astro's source and public-asset conventions, but authoring templates, local scratch, generated verification reports, and historical prose have unclear ownership. The approved PR 0–13 cleanup plan addresses those concrete problems while preserving deployment, security, test, and evidence contracts.
 
 ## What Changes
 
@@ -33,7 +33,7 @@ No github-pages-deployment delta is needed: no path named by that live capabilit
 - Implementation spans root package/ignore/config documents, scripts and authoring inputs, human/agent docs, public checksum reports, sample server configs, the build-time HTML security gate and targeted tests.
 - build.config.json remains the path source of truth; build.config.ts and generated config headers must follow its new report leaf. Any dependency needed by the future sink implementation requires explicit security review and lockfile proof.
 - README, DESIGN's future diagram path and §9.4.1 security-gate reference, openspec/project.md, glossary/manifest entries and active-change references stay synchronized with their consumers.
-- Thirteen ordered PR groups, numbered 0–12, retain separate review and acceptance. Each task is a bead-sized implementation unit; task completion requires its stated proof.
+- Fourteen ordered PR groups, numbered 0–13 (including per-change local session scratch in PR 13), retain separate review and acceptance. Each task is a bead-sized implementation unit; task completion requires its stated proof.
 - modernize-build-pipeline owns LHCI/.astro contract reconciliation and pipeline changes. Layout PR 1 must land before its task 1.4 asserts that .lycheecache is untracked. Shared-file merges preserve both changes' requirements; this change does not edit that sibling.
 
 ## Out of Scope

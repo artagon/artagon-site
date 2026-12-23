@@ -546,24 +546,26 @@
 - [x] 14.35 (`site-2m1.35`) Screenshot tests add fixed waits and one duplicate navigation
 - [x] 14.36 (`site-2m1.36`) Content-layer checks pin exact source formatting
 - [x] 14.37 (`site-2m1.37`) Lint tests duplicate filesystem walkers and wildcard parsers
-- [ ] 14.38 (`site-2m1.38`) Visual-regression gate is non-functional end to end
+- [x] 14.38 (`site-2m1.38`) Visual-regression gate is non-functional end to end
 - [x] 14.38a (`site-2m1.38`) Visual-regression specs target dead selectors (#platform on /, .three-domains on /vision); a built-page guard prevents recurrence
 - [x] 14.38b (`site-2m1.38`) Mask volatile snapshot content, re-seed on main, and verify a green compare run before removing continue-on-error
-- [ ] 14.39 (`site-2m1.39`) `test:ci` discards the HTML report, so per-shard artifacts and `merge-reports` produce nothing
-- [ ] 14.40 (`site-2m1.40`) The `accessibility` job runs one structural test, not the axe-core audit
+- [x] 14.39 (`site-2m1.39`) `test:ci` discards the HTML report, so per-shard artifacts and `merge-reports` produce nothing
+- [x] 14.40 (`site-2m1.40`) The `accessibility` job runs one structural test, not the axe-core audit
 - [x] 14.41 (`site-2m1.41`) SRI on the stable-URL `/assets/theme.css` is the stale-HTML break; the `pt449` purge mitigates only the...
-- [ ] 14.42 (`site-2m1.42`) `pt449` reuses the secret name `CLOUDFLARE_API_TOKEN` that `migrate-deploy-to-cloudflare-pages` assigns...
-- [ ] 14.43 (`site-2m1.43`) CI spends ~80 runner-minutes per PR push; ~35 are avoidable without losing coverage
+- [x] 14.42 (`site-2m1.42`) `pt449` reuses the secret name `CLOUDFLARE_API_TOKEN` that `migrate-deploy-to-cloudflare-pages` assigns...
+- [x] 14.43 (`site-2m1.43`) CI spends ~80 runner-minutes per PR push; ~35 are avoidable without losing coverage
 - [x] 14.44 (`site-2m1.44`) Pre-commit drift gate and local sync skip hand-edited generated files
 - [x] 14.45 (`site-2m1.45`) Generated `lychee.toml` sets `root_dir = ".build"`; comment claims repo root, CI silently overrides
 - [x] 14.46 (`site-2m1.46`) build.config.json / generated configs / docs have drifted in nine places
 - [x] 14.47 (`site-2m1.47`) 29 of 69 vitest meta-lints police prose; 12 are byte-identical copies that have drifted, and no helper...
 - [x] 14.48 (`site-2m1.48`) Coverage gates with hard-coded file lists and unscanned file types pass while the property is broken
+- [x] 14.49 (`site-2m1.49`, refuted) Closed as refuted in round-2 verification
 - [x] 14.50 (`site-2m1.50`) `.nvmrc` pins 22.12, on which `test:node` / `test:tweaks` cannot load `tests/tweaks-state.test.mts`
-- [ ] 14.51 (`site-2m1.51`) Cloudflare purge step: fragile success check, zone-wide blast radius, and silent skip
-- [ ] 14.52 (`site-2m1.52`) `design-md-drift.yml` opens an issue on any transient `gh api` failure and never de-duplicates
+- [x] 14.51 (`site-2m1.51`) Cloudflare purge step: fragile success check, zone-wide blast radius, and silent skip
+- [x] 14.52 (`site-2m1.52`) `design-md-drift.yml` opens an issue on any transient `gh api` failure and never de-duplicates
 - [x] 14.53 (`site-2m1.53`) Hovering or focusing any trust-chain stage or tab resets settled state to `step = 0`, and `pressedIdx` l...
 - [x] 14.54 (`site-2m1.54`) Interactive `<a class="standard-chip">` links nested inside `<button class="bridge-step">` violate HTML...
+- [x] 14.55 (`site-2m1.55`, refuted) Closed as refuted in round-2 verification
 - [x] 14.56 (`site-2m1.56`) Active primary nav link has zero `:focus-visible` indicator in normal or `forced-colors` mode, and non-a...
 - [x] 14.57 (`site-2m1.57`) `@keyframes glow-breathe` overrides light-theme `.glow-tag` `box-shadow` in the CSS cascade and hardcode...
 - [x] 14.58 (`site-2m1.58`) `TweaksPanel.tsx` `Opt` calls `e.currentTarget.blur()` on `onClick`, dropping keyboard focus to `documen...
@@ -575,7 +577,7 @@
 - [x] 14.64 (`site-2m1.64`) Over-eager `client:load` on hidden `TweaksPanel`, unused `defaultOpen` prop, orphan `Standard.astro` &...
 - [x] 14.65 (`site-2m1.65`) Codex's environment-file guard reads the wrong input and uses an unsupported denial
 - [x] 14.66 (`site-2m1.66`) The load-bearing JSON-LD gate accepts unsanitized output
-- [ ] 14.67 (`site-2m1.67`) Snapshot comparison executes PR code with a repository-write credential
+- [x] 14.67 (`site-2m1.67`) Snapshot comparison executes PR code with a repository-write credential
 - [x] 14.68 (`site-2m1.68`) The sensitive-logging rule misses its simplest intended positives
 - [x] 14.69 (`site-2m1.69`) Security rules omit ordinary equivalent call and assignment forms
 - [x] 14.70 (`site-2m1.70`) The advertised anti-framing directive cannot work in a meta CSP
@@ -584,7 +586,7 @@
 - [x] 14.73 (`site-2m1.73`) pr-spec-compliance.yml redeclares the injected github-script `core` (same defect f1842d7 fixed elsewhere)
 - [x] 14.73a (`site-2m1.73`) pr-spec-compliance.yml sets SPEC_VALIDATION_PATH at step scope; job-level `runner.temp` is not an allowed context
 - [x] 14.74 (`site-2m1.74`) Mobile Safari touch-toggle specs tap before the client:visible trust-chain island hydrates
-- [ ] 14.75 (`site-2m1.75`) The actionlint gate never runs in CI: the Playwright container lacks actionlint and shellcheck
+- [x] 14.75 (`site-2m1.75`) The actionlint gate never runs in CI: the Playwright container lacks actionlint and shellcheck
 - [x] 14.76 (`site-2m1.76`) npm ci fails on CI's Node 22.18 (npm 10): typescript 6 conflicts with tsconfck's optional peer ^5
 - [x] 14.77 (`site-2m1.77`) hero-font-matrix loaded-face check races document.fonts.ready on WebKit
 - [x] 14.78 (`site-2m1.78`) Offscreen hero glow animations starve WebKit rendering (3 fps after scrolling past the hero)
@@ -604,6 +606,7 @@
 - [x] 14.90 (`site-ojz`) Move the base and twilight/midnight palette `--bg` declarations into `@layer tokens` so the forced-colors map overrides both themes. Acceptance: `themeHex()` preserves both normal canvas values, root-selector negative controls reject unlayered `--bg` overrides, and `tests/styling-a11y.spec.ts` verifies `Canvas` under forced-colors emulation.
 - [x] 14.91 (`site-4pg`) Synchronize all browser theme-color metadata with the selected theme on bootstrap, runtime changes, and dev Tweaks; guard the canvas map against token drift and test theme resolution and CSP.
 - [x] 14.92 (`site-5to`) Verify search-tool permission semantics; gate tgrep index/serve, alternate ast-grep configuration, and ripwire server/quality modes; narrow immediate extra-root approval; mirror representable Codex prefixes and align skill markers/regressions. General short-flag clustering and complete root validation require an argument-aware hook and remain outside this glob-only change.
+- [x] 14.93 (2026-12-22 multi-model adversarial review fixes) Address verified integration findings `F-01`–`F-17`, `F-21`–`F-32`, `F-36`–`F-37`, `F-39`–`F-43`, `F-46`, `F-48`–`F-54` across skills supply-chain gates, CI workflows/Dependabot, Caddy/nginx server samples, build/tooling scripts, frontend runtime (`src/lib/markdown.ts`, `TweaksPanel.tsx`), direct devDependencies (`@types/node`, `mdast-util-from-markdown`, `vite`), `.gemini/settings.json`, `DESIGN.md`, and OpenSpec/doc reconciliation. Note: beads for `14.82`–`14.92` (`site-pep`, `site-o6a`, `site-y0k`, `site-dfn`, `site-of0`, `site-yy1`, `site-ukx`, `site-grc`, `site-ojz`, `site-4pg`, `site-5to`) remain `open` in `.beads/issues.jsonl` until PR #94 merges and post-merge rollout (`site-pep` protection + `site-grc` midnight baseline reseed) completes.
 
 ## Parallelism notes
 

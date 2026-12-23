@@ -4,7 +4,7 @@ Thanks for helping improve the Artagon marketing site and docs shell. This guide
 
 ## Prerequisites
 
-- Node 22.18.0+ and npm (per `.nvmrc` 22.18.0 + `package.json` engines.node `>=22.18.0`; build/test workflows read `.nvmrc`). npm warns on unsupported engines; repository `engine-strict` is not enabled.
+- Node 22.23.4+ and npm (per `.nvmrc` 22.23.4 + `package.json` engines.node `>=22.23.4`; build/test workflows read `.nvmrc`). npm warns on unsupported engines; repository `engine-strict` is not enabled.
 - Git
 
 ## Quick Start

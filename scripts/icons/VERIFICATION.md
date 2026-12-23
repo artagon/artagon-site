@@ -10,7 +10,7 @@ Use this checklist to verify that all icons are correctly integrated across diff
 - [x] Favicon.ico generated
 - [x] Safari pinned tab SVG (monochrome) created
 - [x] SHA-256 checksums generated for all files
-- [x] Icons copied to `dist/` directory during build
+- [x] Icons copied to `.build/dist/` directory during build
 - [x] Web manifest (`site.webmanifest`) created and valid JSON
 - [x] BrowserConfig.xml created for Windows tiles
 
@@ -65,7 +65,7 @@ Use this checklist to verify that all icons are correctly integrated across diff
 
 ```bash
 # Check built HTML includes all required tags
-grep -E "(icon|manifest|apple-touch)" dist/index.html
+grep -E "(icon|manifest|apple-touch)" .build/dist/index.html
 ```
 
 Expected tags:

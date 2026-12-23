@@ -16,24 +16,36 @@ import { createHash } from "node:crypto";
 import {
   existsSync,
   readFileSync,
-  statSync,
+  renameSync,
+  rmSync,
   writeFileSync,
   mkdirSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { argv, env, exit, hrtime } from "node:process";
+import { argv, env, exit } from "node:process";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, "..");
 const CONFIG_PATH = join(ROOT, "build.config.json");
 const FIXTURE_PATH = join(ROOT, "scripts/fixtures/lhci-assertions.json");
 
+// F-43: reject unknown CLI flags explicitly instead of silently ignoring them.
+const cliArgs = argv.slice(2);
+for (const arg of cliArgs) {
+  if (arg !== "--check") {
+    console.error(
+      `✗ sync-build-config: unknown argument: ${arg}\nusage: node scripts/sync-build-config.mjs [--check]`,
+    );
+    exit(2);
+  }
+}
+
 // CI auto-promotes to --check: sync MUST NOT write generated files in CI;
 // any drift is the contributor's responsibility to commit locally. CI's
 // drift gate fails the build on non-empty diff.
 const CI = env.GITHUB_ACTIONS === "true";
-const CHECK_MODE = argv.includes("--check") || CI;
+const CHECK_MODE = cliArgs.includes("--check") || CI;
 const SKIP = env.SKIP_BUILD_SYNC === "1";
 
 if (SKIP) {
@@ -81,29 +93,9 @@ const configSha = createHash("sha256")
   .digest("hex")
   .slice(0, 16);
 
-// ---------- Fast-path mtime check ----------
-const inputs = [CONFIG_PATH, fileURLToPath(import.meta.url)];
-if (existsSync(FIXTURE_PATH)) inputs.push(FIXTURE_PATH);
-const outputs = [join(ROOT, "lighthouserc.json"), join(ROOT, "lychee.toml")];
-const start = hrtime.bigint();
-const allOutputsExist = outputs.every((p) => existsSync(p));
-if (allOutputsExist && !CHECK_MODE) {
-  const inputMaxMtime = Math.max(...inputs.map((p) => statSync(p).mtimeMs));
-  const outputMinMtime = Math.min(...outputs.map((p) => statSync(p).mtimeMs));
-  if (inputMaxMtime <= outputMinMtime) {
-    const elapsedMs = Number(hrtime.bigint() - start) / 1e6;
-    if (elapsedMs > 50) {
-      console.warn(
-        `# slow-fastpath: mtime check took ${elapsedMs.toFixed(1)}ms`,
-      );
-    }
-    exit(0);
-  }
-}
-
-// CI write-block has been replaced by CHECK_MODE auto-promotion above.
-// In CI, sync runs in check-only mode: any required regeneration becomes
-// a non-zero exit (drift gate). Local writes stay enabled.
+// F-43: always compute deterministic output and compare exact content in
+// writeIfChanged rather than skipping on mtime alone (hand-edited generated
+// files have newer mtimes than inputs).
 
 // ---------- Generators ----------
 function emitJson(targetPath, obj) {
@@ -129,7 +121,15 @@ function writeIfChanged(targetPath, content) {
     return { path: targetPath, changed: true, wouldWrite: true };
   }
   mkdirSync(dirname(targetPath), { recursive: true });
-  writeFileSync(targetPath, content);
+  // F-43: write atomically via temp file + rename.
+  const tmpPath = `${targetPath}.tmp.${process.pid}.${Date.now()}`;
+  try {
+    writeFileSync(tmpPath, content);
+    renameSync(tmpPath, targetPath);
+  } catch (err) {
+    rmSync(tmpPath, { force: true });
+    throw err;
+  }
   return { path: targetPath, changed: true };
 }
 
@@ -149,12 +149,12 @@ function stripComments(value) {
   return value;
 }
 
-let lhciAssertions = {};
-if (existsSync(FIXTURE_PATH)) {
-  lhciAssertions = stripComments(
-    JSON.parse(readFileSync(FIXTURE_PATH, "utf8")),
-  );
+if (!existsSync(FIXTURE_PATH)) {
+  fail(`missing required LHCI fixture: ${FIXTURE_PATH}`);
 }
+const lhciAssertions = stripComments(
+  JSON.parse(readFileSync(FIXTURE_PATH, "utf8")),
+);
 const lhci = {
   ci: {
     collect: {

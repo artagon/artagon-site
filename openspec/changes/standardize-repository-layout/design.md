@@ -1,6 +1,6 @@
 ## Context
 
-This change implements the approved original cleanup plan numbered PR 0–12. It does not adopt the later combined build-modernization list. The authoring checkout is the integrated site after the visual-threshold, forced-colors, theme-color, and search-permission fixes. Those fixes remain intact.
+This change implements the approved cleanup plan numbered PR 0–13 (original PR 0–12 plus PR 13 per-change local session scratch). It does not adopt the later combined build-modernization list. The authoring checkout is the integrated site after the visual-threshold, forced-colors, theme-color, and search-permission fixes. Those fixes remain intact.
 
 The source boundary already matches the [Astro project structure](https://github.com/withastro/docs/blob/main/src/content/docs/en/basics/project-structure.mdx): routes and application code under src/, stable unprocessed URLs under public/, and tool-discovered configuration at the root. The problem is ownership drift around that application, not an absent framework hierarchy.
 
@@ -221,7 +221,7 @@ Run the workflow-equivalent pinned Lychee check from the checkout root using the
 
 ## Migration Plan
 
-Land PR groups 0 through 12 in the order in tasks.md. Each is independently reviewable. Reference repairs and corresponding implementation are atomic within that PR. All implementation tasks start unchecked.
+Land PR groups 0 through 13 in the order in tasks.md. Each is independently reviewable. Reference repairs and corresponding implementation are atomic within that PR. All implementation tasks start unchecked.
 
 Common acceptance: lifecycle-enabled build, Astro check, node:test, Vitest, pinned static analysis where relevant, generated-config drift checks, affected documentation/reference checks, and existing CI. Run built-output tests after build. The coordinator runs Playwright serially against the correct checkout; visual acceptance uses the pinned Linux container and does not update baselines to hide a layout regression.
 

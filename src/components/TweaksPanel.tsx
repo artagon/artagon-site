@@ -23,6 +23,7 @@ import {
   STORAGE_KEY,
   THEMES,
   WRITING_WIDGETS,
+  isHeroFont,
   isTheme,
   parse,
   type Tweaks,
@@ -45,20 +46,28 @@ function isExpectedStorageError(err: unknown): boolean {
 
 function loadInitial(): Tweaks {
   if (typeof window === "undefined") return { ...DEFAULTS };
-  // USMR 14.13 R1: pre-paint has already resolved the production choice.
-  // Invalid or absent Tweaks themes must highlight and retain that choice.
+  // USMR 14.13 R1 / F-48: pre-paint has already resolved the production theme
+  // and heroFont. Retain both unless valid Tweaks storage overrides them.
   const pageTheme = document.documentElement.dataset.theme;
   const fallbackTheme = isTheme(pageTheme) ? pageTheme : THEMES[0];
+  const pageHeroFont = document.documentElement.dataset.heroFont;
+  const fallbackHeroFont = isHeroFont(pageHeroFont)
+    ? pageHeroFont
+    : DEFAULTS.heroFont;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    return parse(raw ? JSON.parse(raw) : undefined, fallbackTheme);
+    return parse(
+      raw ? JSON.parse(raw) : undefined,
+      fallbackTheme,
+      fallbackHeroFont,
+    );
   } catch (err) {
     // Dev-only panel: surface failures so a maintainer can tell
     // "JSON corrupted" from "storage blocked" from "parse() bug".
     if (!isExpectedStorageError(err)) {
       console.warn("[TweaksPanel] loadInitial fell back to the page theme:", err);
     }
-    return parse(undefined, fallbackTheme);
+    return parse(undefined, fallbackTheme, fallbackHeroFont);
   }
 }
 
@@ -104,10 +113,17 @@ export default function TweaksPanel() {
     setTweaks(loadInitial());
   }, []);
 
-  // Keyboard: Esc closes; ⌘. / Ctrl+. toggles.
+  // Keyboard: Esc closes and restores focus to trigger (F-48); ⌘. / Ctrl+. toggles.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape" && open) setOpen(false);
+      if (e.key === "Escape" && open) {
+        setOpen(false);
+        const trigger =
+          typeof document.querySelector === "function"
+            ? document.querySelector<HTMLButtonElement>(".tweaks-trigger")
+            : null;
+        trigger?.focus();
+      }
       if (e.key === "." && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setOpen((prev) => !prev);

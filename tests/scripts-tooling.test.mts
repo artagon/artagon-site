@@ -896,4 +896,117 @@ describe("developer tooling script regressions", () => {
       expect(missingProperty.stderr).toContain("--font-display-size");
     });
   });
+
+  it("sync-build-config rejects unknown flags, missing LHCI fixture, and repairs newer hand-edited outputs (F-43)", () => {
+    withTempDir("build-generator-hardened-", (root) => {
+      const generator = copyBuildGeneratorFixture(root);
+      const badFlag = runNode(generator, ["--bogus"], root, {
+        GITHUB_ACTIONS: "",
+        SKIP_BUILD_SYNC: "0",
+      });
+      expect(badFlag.code).toBe(2);
+      expect(badFlag.stderr).toContain("unknown argument: --bogus");
+
+      // Hand-edited output with a newer mtime must still be overwritten locally.
+      const lychee = join(root, "lychee.toml");
+      writeFileSync(lychee, "hand-edited-newer\n");
+      const future = new Date(Date.now() + 60_000);
+      utimesSync(lychee, future, future);
+      const repaired = runNode(generator, [], root, {
+        GITHUB_ACTIONS: "",
+        SKIP_BUILD_SYNC: "0",
+      });
+      expect(repaired.code, repaired.stderr).toBe(0);
+      expect(readFileSync(lychee, "utf8")).not.toBe("hand-edited-newer\n");
+
+      // Missing lhci-assertions.json must fail loudly instead of silently clearing assertions.
+      rmSync(join(root, "scripts", "fixtures", "lhci-assertions.json"));
+      const missingFixture = runNode(generator, [], root, {
+        GITHUB_ACTIONS: "",
+        SKIP_BUILD_SYNC: "0",
+      });
+      expect(missingFixture.code).toBe(1);
+      expect(missingFixture.stderr).toContain("missing required LHCI fixture");
+    });
+  });
+
+  it("make-og-from-template rejects --logo without value, escapes XML, and cleans up temp dir (F-40)", () => {
+    withTempDir("og-hardened-", (root) => {
+      const script = join(root, "scripts", "make-og-from-template.sh");
+      const tmpBucket = join(root, "tmp-bucket");
+      mkdirSync(dirname(script), { recursive: true });
+      mkdirSync(tmpBucket, { recursive: true });
+      copyFileSync(join(SCRIPTS, "make-og-from-template.sh"), script);
+      writeFile(
+        root,
+        "scripts/templates/og/og-template.svg",
+        "<svg><text>{{TITLE}} | {{SUBTITLE}}</text></svg>\n",
+      );
+      const converter = writeFile(
+        root,
+        "bin/inkscape",
+        '#!/bin/sh\nset -eu\ninput=$1\nshift\nwhile [ "$#" -gt 0 ]; do\n  case "$1" in\n    -o) output=$2; shift 2 ;;\n    *) shift ;;\n  esac\ndone\ncp "$input" "$output"\n',
+      );
+      chmodSync(converter, 0o755);
+      const env = {
+        PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
+        TMPDIR: tmpBucket,
+      };
+
+      const missingLogoArg = run(
+        "bash",
+        [script, "Title", "Sub", "out.png", "--logo"],
+        root,
+        env,
+      );
+      expect(missingLogoArg.code).toBe(1);
+
+      const escaped = run(
+        "bash",
+        [script, "A & <B>", 'C "D"', "public/assets/escaped.png"],
+        root,
+        env,
+      );
+      expect(escaped.code, escaped.stderr).toBe(0);
+      const rendered = readFileSync(
+        join(root, "public/assets/escaped.png"),
+        "utf8",
+      );
+      expect(rendered).toContain("A &amp; &lt;B&gt;");
+      expect(rendered).toContain("C &quot;D&quot;");
+      expect(readdirSync(tmpBucket)).toEqual([]);
+    });
+  });
+
+  it.skipIf(spawnSync("which", ["jq"]).status !== 0 || process.getuid?.() === 0)(
+    "web-quality-audit analyze.sh fails when find encounters an unreadable directory (F-50)",
+    () => {
+      withTempDir("wqa-find-fail-", (root) => {
+        const locked = join(root, "unreadable");
+        mkdirSync(locked, { recursive: true });
+        writeFile(root, "ok.html", "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Ok</title></head><body></body></html>");
+        chmodSync(locked, 0o000);
+        try {
+          const script = join(
+            ROOT,
+            ".agents",
+            "skills",
+            "web-quality-audit",
+            "scripts",
+            "analyze.sh",
+          );
+          const result = run("bash", [script, root], root);
+          expect(result.code).toBe(1);
+          const parsed = JSON.parse(result.stdout) as {
+            success: boolean;
+            error?: { type?: string };
+          };
+          expect(parsed.success).toBe(false);
+          expect(parsed.error?.type).toBe("scan_failed");
+        } finally {
+          chmodSync(locked, 0o755);
+        }
+      });
+    },
+  );
 });

@@ -165,6 +165,25 @@ describe("named postbuild runner", () => {
     expect(success.status, success.stderr).toBe(0);
     expect(existsSync(join(root, "design-ran"))).toBe(true);
   }, 30_000);
+
+  test("invoking scripts/csp.mjs via a symlink executes its main guard (F-24)", () => {
+    const root = tempRoot("postbuild-csp-symlink-");
+    const dist = join(root, ".build", "dist");
+    mkdirSync(dist, { recursive: true });
+    writeFile(
+      root,
+      ".build/dist/index.html",
+      "<!doctype html><html><head></head><body><script>console.log(1)</script></body></html>",
+    );
+    const link = join(root, "csp-link.mjs");
+    symlinkSync(join(SCRIPTS, "csp.mjs"), link);
+    const result = spawnSync(process.execPath, [link], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("[CSP] files=1");
+  });
 });
 
 describe("postbuild gate regressions", () => {

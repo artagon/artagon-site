@@ -47,7 +47,7 @@ npm run format
 artagon-site/
 ├── .agents/                # Agent context, skills, and workflows
 ├── .github/workflows/      # CI and deployment workflows
-├── deploy/                 # Static-server examples and operator guidance
+├── deploy/                 # Static-server sample configs (Caddy and nginx)
 ├── docs/                   # Human documentation
 ├── openspec/               # Active changes, capability specs, and project context
 │   └── changes/<change-id>/
@@ -87,12 +87,12 @@ artagon-site/
 
 ### Integrations
 
-The four `@astrojs/*` integrations declared in `package.json` (versions accurate as of `package.json` lines 80-83):
+The four `@astrojs/*` integrations declared in `package.json` (plus `@astrojs/markdown-remark` 7.3.5 and dev integration `@astrojs/check` 0.9.12):
 
-- **[@astrojs/mdx](https://docs.astro.build/en/guides/integrations-guide/mdx/)** 5.0.4 - MDX content rendering for the 3 content collections defined in `src/content.config.ts`: `pages` (`src/content/pages/*.mdx` for marketing-route bodies), `writing` (`src/content/writing/*.mdx` for `/writing/[slug]` long-form posts), and `authors` (`src/content/authors/*.mdx` for author entries referenced from writing frontmatter). Pre-pt394 the README mentioned only `pages` + `/writing/[slug]`, omitting the `authors` collection.
-- **[@astrojs/react](https://docs.astro.build/en/guides/integrations-guide/react/)** 5.0.4 - React island runtime for interactive components. Live islands: `TrustChainIsland`, `TweaksPanel`, `PillarsIsland`, `BridgeFlow`, `UseCasesIsland` (run `ls src/components/*Island.tsx src/components/BridgeFlow.tsx src/components/TweaksPanel.tsx` for the current set — pre-pt393 the README listed only `TrustChainIsland` + `TweaksPanel`, undercounting the 5 actual islands by 60%; the 3 omitted islands all landed under USMR Phase 5.x). USMR Phase 5.x added the integration.
-- **[@astrojs/rss](https://docs.astro.build/en/guides/integrations-guide/rss/)** 4.0.18 - RSS 2.0 feed generation for `/writing/feed.xml` (auto-discovery wiring landed in pt197)
-- **[@astrojs/sitemap](https://docs.astro.build/en/guides/integrations-guide/sitemap/)** 3.7.2 - Automatic `sitemap-index.xml` generation
+- **[@astrojs/mdx](https://docs.astro.build/en/guides/integrations-guide/mdx/)** 8.1.2 - MDX content rendering for the 3 content collections defined in `src/content.config.ts`: `pages` (`src/content/pages/*.mdx` for marketing-route bodies), `writing` (`src/content/writing/*.mdx` for `/writing/[slug]` long-form posts), and `authors` (`src/content/authors/*.mdx` for author entries referenced from writing frontmatter). Pre-pt394 the README mentioned only `pages` + `/writing/[slug]`, omitting the `authors` collection.
+- **[@astrojs/react](https://docs.astro.build/en/guides/integrations-guide/react/)** 7.1.2 - React island runtime for interactive components. Live islands: `TrustChainIsland`, `TweaksPanel`, `PillarsIsland`, `BridgeFlow`, `UseCasesIsland` (run `ls src/components/*Island.tsx src/components/BridgeFlow.tsx src/components/TweaksPanel.tsx` for the current set — pre-pt393 the README listed only `TrustChainIsland` + `TweaksPanel`, undercounting the 5 actual islands by 60%; the 3 omitted islands all landed under USMR Phase 5.x). USMR Phase 5.x added the integration.
+- **[@astrojs/rss](https://docs.astro.build/en/guides/integrations-guide/rss/)** 4.0.19 - RSS 2.0 feed generation for `/writing/feed.xml` (auto-discovery wiring landed in pt197)
+- **[@astrojs/sitemap](https://docs.astro.build/en/guides/integrations-guide/sitemap/)** 3.7.4 - Automatic `sitemap-index.xml` generation
   - Filters out `/_drafts/` pages AND every route in the `NOINDEX_ROUTES` allow-list (`astro.config.ts` per pt146)
   - Canonical domain: `https://artagon.com`
 
@@ -198,7 +198,7 @@ the full ordered list — gated structurally by the pt267
   "prebuild": "npm run build:prebuild-chain", // Sync configs
   "preview": "astro preview", // Preview production build
   "format": "prettier --write .", // Format all files
-  "postbuild": "<12-step chain — see Build Scripts below>"
+  "postbuild": "node scripts/postbuild.mjs" // 12-step chain (see Build Scripts below)
 }
 ```
 

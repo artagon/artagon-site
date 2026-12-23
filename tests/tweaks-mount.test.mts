@@ -45,7 +45,10 @@ describe("Tweaks hydration and explicit edits (USMR 14.13)", () => {
     vi.stubGlobal("window", { localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem } });
     vi.stubGlobal("document", {
       documentElement: {
-        dataset: { get theme() { return attrs.get("data-theme"); } },
+        dataset: {
+          get theme() { return attrs.get("data-theme"); },
+          get heroFont() { return attrs.get("data-hero-font"); },
+        },
         setAttribute: (key: string, value: string) => attrs.set(key, value),
       },
       body: { classList: { toggle } },
@@ -115,12 +118,38 @@ describe("Tweaks hydration and explicit edits (USMR 14.13)", () => {
     expect(toggle).not.toHaveBeenCalled();
   });
 
-  it("applies defaults and persists only after a user selects a choice", () => {
+  it("preserves page heroFont and persists only after a user selects a choice (F-48)", () => {
     const tree = mountPanel();
     expect(clickChoice(tree, "midnight")).toBe(true);
     expect(attrs.get("data-theme")).toBe("midnight");
-    expect(attrs.get("data-hero-font")).toBe(DEFAULTS.heroFont);
-    expect(setItem).toHaveBeenCalledExactlyOnceWith(STORAGE_KEY, JSON.stringify({ ...DEFAULTS, theme: "midnight" }));
+    expect(attrs.get("data-hero-font")).toBe("fraunces");
+    expect(setItem).toHaveBeenCalledExactlyOnceWith(
+      STORAGE_KEY,
+      JSON.stringify({ ...DEFAULTS, theme: "midnight", heroFont: "fraunces" }),
+    );
+  });
+
+  it("restores focus to .tweaks-trigger when Escape closes the panel (F-48)", () => {
+    const focus = vi.fn();
+    let keydownHandler: ((e: KeyboardEvent) => void) | undefined;
+    Object.assign(document, {
+      addEventListener: vi.fn((event: string, handler: (e: KeyboardEvent) => void) => {
+        if (event === "keydown") keydownHandler = handler;
+      }),
+      querySelector: vi.fn((selector: string) =>
+        selector === ".tweaks-trigger" ? { focus } : null,
+      ),
+    });
+    const tree = mountPanel();
+    // Open panel via trigger button click
+    const children = (tree as React.ReactElement<{ children: React.ReactElement[] }>).props.children;
+    const trigger = children[0] as React.ReactElement<{ onClick: () => void }>;
+    trigger.props.onClick();
+    // Re-render and run effects with open=true
+    renderPanel();
+    hooks.effects.splice(0).forEach((effect) => effect());
+    keydownHandler?.({ key: "Escape" } as KeyboardEvent);
+    expect(focus).toHaveBeenCalledOnce();
   });
 
   it("uses the theme setter without persisting the production preference", () => {

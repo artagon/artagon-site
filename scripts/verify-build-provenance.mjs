@@ -6,9 +6,12 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUILD } from "../build.config.ts";
 
@@ -81,7 +84,7 @@ function main() {
       "Usage: node scripts/verify-build-provenance.mjs --write|--verify",
     );
   }
-  const sha = requiredEnv("GITHUB_SHA", /^[0-9a-f]{40}$/i);
+  const sha = requiredEnv("GITHUB_SHA", /^[0-9a-f]{40}$/i).toLowerCase();
   const runId = requiredEnv("GITHUB_RUN_ID", /^[1-9][0-9]*$/);
   if (mode === "--write") {
     const producerRunAttempt = requiredEnv(
@@ -99,7 +102,14 @@ function main() {
     };
     const bytes = `${JSON.stringify(manifest, null, 2)}\n`;
     mkdirSync(dirname(manifestPath), { recursive: true });
-    writeFileSync(manifestPath, bytes);
+    const tmpPath = `${manifestPath}.tmp.${process.pid}.${Date.now()}`;
+    try {
+      writeFileSync(tmpPath, bytes);
+      renameSync(tmpPath, manifestPath);
+    } catch (err) {
+      rmSync(tmpPath, { force: true });
+      throw err;
+    }
     appendFileSync(
       output,
       `producer-run-attempt=${producerRunAttempt}\nmanifest-sha256=${sha256(bytes)}\n`,
@@ -115,13 +125,15 @@ function main() {
   );
   const expectedDigest = requiredEnv(
     "EXPECTED_MANIFEST_SHA256",
-    /^[0-9a-f]{64}$/,
-  );
+    /^[0-9a-f]{64}$/i,
+  ).toLowerCase();
   if (fileDigest(manifestPath) !== expectedDigest)
     throw new Error("Manifest SHA-256 mismatch");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const recordedSha =
+    typeof manifest?.sha === "string" ? manifest.sha.toLowerCase() : manifest?.sha;
+  if (recordedSha !== sha) throw new Error("Provenance sha mismatch");
   for (const [key, expected] of Object.entries({
-    sha,
     runId,
     producerRunAttempt: expectedAttempt,
     nodeVersion: process.version,
@@ -134,11 +146,25 @@ function main() {
   console.info("Build provenance verified");
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(
-    `Build provenance failed: ${error instanceof Error ? error.message : String(error)}`,
-  );
-  process.exitCode = 1;
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      realpathSync(process.argv[1]) ===
+      realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  }
+}
+
+if (isMain()) {
+  try {
+    main();
+  } catch (error) {
+    console.error(
+      `Build provenance failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exitCode = 1;
+  }
 }

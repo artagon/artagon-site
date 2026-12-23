@@ -49,6 +49,6 @@ If approved, in this order:
 
 ## Impact
 
-- Dependencies: `astro` 7.x, `@astrojs/starlight`, and optionally `tailwindcss` with `@tailwindcss/vite`. All are major upgrades with migration work in `src/`.
-- CI: Node version bump, `verify-stack` rules, CSP gate tests.
+- Dependencies: `@astrojs/starlight`, and optionally `tailwindcss` with `@tailwindcss/vite` (Astro 7.4.5 and Node 22.23.4 are already landed via USMR 14.87).
+- CI: `verify-stack` rules, CSP gate tests.
 - Not affected until approved: everything. This proposal is the decision record for the request, not a change to the site.

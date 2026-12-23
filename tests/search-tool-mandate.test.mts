@@ -490,7 +490,7 @@ function parseSmokeCommand(
     let sawEqualsBeforeQuote = false;
     const startsDash = rest[i] === "-";
     while (i < rest.length && rest[i] !== " ") {
-      const ch = rest[i];
+      const ch = rest[i]!;
       if (ch === "'" || ch === '"') {
         if (startsDash && !sawEqualsBeforeQuote) {
           return { ok: false, error: `quote-split flag rejected: ${command}` };
@@ -500,18 +500,20 @@ function parseSmokeCommand(
         i++;
         let closed = false;
         while (i < rest.length) {
-          if (rest[i] === quote) {
+          const qch = rest[i]!;
+          if (qch === quote) {
             closed = true;
             i++;
             break;
           }
-          if (quote === '"' && DOUBLE_QUOTED_FORBIDDEN.test(rest[i])) {
+          if (quote === '"' && DOUBLE_QUOTED_FORBIDDEN.test(qch)) {
             return {
               ok: false,
               error: `forbidden double-quoted expansion char in: ${command}`,
             };
           }
-          tok += rest[i++];
+          tok += qch;
+          i++;
         }
         if (!closed) {
           return { ok: false, error: `unclosed quote in: ${command}` };

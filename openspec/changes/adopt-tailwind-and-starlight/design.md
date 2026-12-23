@@ -1,6 +1,6 @@
 ## Context
 
-- Stack today: Astro 7.4.5 static output (upgraded in USMR 14.87), MDX, React islands, scoped `<style>` plus cascade-layer OKLCH tokens in `public/assets/theme.css`, DESIGN.md (google design.md 0.1.1) as the visual source of truth, postbuild CSP and SRI (`scripts/csp.mjs`, `scripts/sri.mjs`), Node 22.18.0 (`.nvmrc`).
+- Stack today: Astro 7.4.5 static output (upgraded in USMR 14.87), MDX, React islands, scoped `<style>` plus cascade-layer OKLCH tokens in `public/assets/theme.css`, DESIGN.md (google design.md 0.1.1) as the visual source of truth, postbuild CSP and SRI (`scripts/csp.mjs`, `scripts/sri.mjs`), Node 22.23.4 (`.nvmrc`).
 - ADR 0001 rejects Tailwind with five reasons; any adoption must answer them.
 - Evidence gathered on 2026-10-27 and 2026-10-31 (agent research; re-verify each in task 0.2):
   - Astro 7.4 shipped 15 Oct 2026 and requires Node ≥ 22.22.0.
@@ -28,6 +28,6 @@
 
 ## Risks
 
-- Two major upgrades at once (Astro 7, Starlight). Mitigation: upgrade Astro alone first and land it.
+- Starlight adoption on the already-landed Astro 7.4.5 stack (USMR 14.87). Mitigation: verify Starlight 0.42+ compatibility against pinned Astro 7.4.5 / MDX 8.1.2 before applying.
 - CSP regressions hidden behind `'unsafe-inline'`. Mitigation: the release gate, and `scripts/csp.mjs` tests that fail on `'unsafe-inline'` in `script-src`.
 - Agents applying Tailwind on marketing pages under option (a) or (b). Mitigation: `verify-stack.mjs` scopes Tailwind to the allowed directories.

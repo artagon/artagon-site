@@ -452,10 +452,9 @@ Each component has: **purpose**, **anatomy**, **tokens used**, **a11y notes**,
 
 **Purpose.** Primary wayfinding. Sticky, backdrop-blurred, 64px tall.
 
-**Anatomy.** Wordmark (left) · 4-item link row · right cluster (GitHub 34×34 icon button, Playground ghost CTA, Request access primary CTA, theme toggle).
+**Anatomy.** Wordmark (left) · 6-item link row · right cluster (GitHub 34×34 icon button, Playground ghost CTA, Request access primary CTA). Theme switching is exposed only in the dev-only Tweaks panel (`ThemeToggle` was removed from the production header in USMR `pt87`).
 
-**Links (top nav):** Platform · Use cases · Standards · Writing — exactly 4 (canonical BaseLayout.jsx:203-208). Bridge / Roadmap surface via /bridge and /roadmap routes + the home Explore grid; they are NOT in the primary nav. GitHub is a 34×34 rounded-square icon button in `.right`, NOT a `<li>` in the link list (canonical BaseLayout.jsx:220-238).
-**Deliberately excluded:** Bridge (link in footer + Explore card on home), Roadmap (link in footer + Explore card on home).
+**Links (top nav):** Platform · Bridge · Use cases · Standards · Roadmap · Blog — 6 items in that order (`src/components/Header.astro`, canonical `index.html:560-567`; `/writing` is the route path and `"Blog"` is its nav label). GitHub is a 34×34 rounded-square icon button in `.right`, NOT a `<li>` in the link list.
 
 **Tokens.** `--bg` (72% w/ backdrop blur) · `--line-soft` · `--fg-1` · `--accent` (active underline).
 
@@ -480,10 +479,10 @@ Each component has: **purpose**, **anatomy**, **tokens used**, **a11y notes**,
 
 - Copyright format: `© {YEAR} Artagon, Inc. — Philadelphia, PA`.
 - Version string format: `v{semver} — build {7-char git sha}`.
-- "Built on Astro · Open-source core · Apache 2.0" is the stack credit line. Do not edit.
+- "Built on Astro · All rights reserved" is the stack credit line (`src/components/Footer.astro`). Do not edit casually.
 - Column links are LEFT-ALIGNED inside each column (default `text-align: start`); the `.footer-col ul` MUST set `align-items: stretch` to override the global `nav ul { align-items: center }` rule that the header relies on (Footer.astro wraps cols in `<nav>` for semantics, so the descendant selector cascades in).
 - Link row density (canonical Hero.jsx:293-296): `font-size: 13.5px`, `line-height: 1.55`, `padding-block: 2px`, `gap: 10px`. Center-to-center distance is ~34.9 px, ≥ WCAG 2.5.8 AA (24×24) under the dense-link-block spacing rule. Do NOT enforce `min-height: 44px` on each link — it visually centers each label inside a 44 px box and inflates the column to ~250 px (canonical column reads as ~120 px).
-- The brand column has wordmark + positioning blurb ONLY. ThemeToggle was injected here in 5.1g; that placement was non-canonical and was removed in 5.5.16. The toggle still ships in the header `.right` cluster — the footer is a sitemap, not a control surface.
+- The brand column has wordmark + positioning blurb ONLY. ThemeToggle was removed from the footer in `5.5.16` and from the production header in `pt87`; theme switching lives exclusively in the dev-only Tweaks panel.
 - Developers column composition (canonical BaseLayout.jsx:258-264): Docs · SDKs · CLI · GitHub · Standards. The 5.5.3 port renamed CLI → Playground; 5.5.16-pt5 reverted that rename. CLI lands on `'#'` placeholder until the route ships (same canonical pattern Legal uses for Terms / Trust center / DPA / Sub-processors).
 
 **Forced-colors override (USMR 5.5.16-pt125)**: link hover/focus → `Highlight`; column h3 → `CanvasText`; meta strip → `GrayText`. The Footer renders on every page, so the OS-palette mapping must be explicit here just like the Header.
@@ -1348,7 +1347,7 @@ Component CSS authors: do not use `font-size: <rem>` inside `input` / `textarea`
 
 ## 10 · Content model
 
-Copy lives in Astro content collections. Editorial surfaces — the home, pillar pages, use-case pages, blog posts — are MDX files under `src/content/pages/` and `src/content/posts/`.
+Copy lives in Astro content collections. Editorial surfaces — the home, pillar pages, use-case pages, blog posts — are MDX files under `src/content/pages/` and `src/content/writing/` (with authors under `src/content/authors/`).
 
 **Authoring rules.**
 
@@ -1447,7 +1446,7 @@ Site-wide rule in `public/assets/theme.css`: every `<a>`, `<button>`, `<input>`,
 
 - Preload the hero display font only.
 - `font-display: swap` with `size-adjust` tuned per family.
-- No 3rd-party fonts from Google Fonts CDN in production — self-host.
+- No 3rd-party fonts from Google Fonts CDN in production — self-host (tracked by in-flight `self-host-woff2-fonts`; `scripts/verify-font-self-hosting.mjs` enforces the migration gate).
 - One web component per page maximum (`<deck-stage>` is the only one used, in prototypes).
 
 ---
@@ -1468,14 +1467,14 @@ Design changes follow OpenSpec:
 A PR cannot merge without:
 
 - [ ] axe-core passes on changed pages
-- [ ] Lighthouse ≥ 95 on Performance, Accessibility, Best Practices
+- [ ] Lighthouse CI meets `scripts/fixtures/lhci-assertions.json` thresholds (Accessibility ≥ 0.90 error, Performance ≥ 0.85 warn, Best Practices ≥ 0.90 warn, SEO ≥ 0.90 warn; tighten to ≥ 0.95 once USMR archives)
 - [ ] No new external link missing `rel="noopener noreferrer"`
 - [ ] DESIGN.md updated if any §2 foundation or §6 component changed
 - [ ] Screenshots at 360px, 768px, 1440px attached to the PR
 
 ### 13.3 What this document is not
 
-- Not a code style guide (see `AGENTS.md`, `CONTRIBUTING.md`)
+- Not a code style guide (see `AGENTS.md`, `openspec/contributing.md`)
 - Not a component API reference (see JSDoc in source)
 - Not a brand guide for print / video / merch (out of scope)
 

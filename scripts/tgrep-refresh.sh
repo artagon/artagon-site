@@ -18,15 +18,25 @@ cd "$root" || exit 0
 lock=$(git rev-parse --git-path tgrep-refresh.lock 2>/dev/null) || exit 0
 
 if ! mkdir "$lock" 2>/dev/null; then
-  started=$(cat "$lock/started" 2>/dev/null)
-  case "$started" in *[!0-9]*) started=0 ;; esac
-  # An empty started file means the lock was created a moment ago.
-  if [ -z "$started" ] || [ $(($(date +%s) - started)) -lt 600 ]; then
+  started=$(cat "$lock/started" 2>/dev/null || true)
+  case "$started" in *[!0-9]*) started="" ;; esac
+  stale=0
+  if [ -n "$started" ]; then
+    [ $(($(date +%s) - started)) -ge 600 ] && stale=1
+  else
+    # F-42: fall back to lock-directory age when `started` is missing or empty.
+    [ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null || true)" ] && stale=1
+  fi
+  if [ "$stale" -eq 0 ]; then
     touch "$lock/again" 2>/dev/null && exit 0
     # The build released the lock in between: start a new one.
     mkdir "$lock" 2>/dev/null || exit 0
   else
-    rm -rf "$lock"
+    # F-42: reclaim stale lock atomically via rename before removing.
+    stale_dir="$lock.stale.$$"
+    if mv "$lock" "$stale_dir" 2>/dev/null; then
+      rm -rf "$stale_dir"
+    fi
     mkdir "$lock" 2>/dev/null || exit 0
   fi
 fi

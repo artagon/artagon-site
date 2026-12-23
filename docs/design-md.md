@@ -78,23 +78,23 @@ manually — run the script instead.
 
 <!-- oklch-table:start -->
 
-| Token          | OKLCH                   | sRGB hex  |
-| -------------- | ----------------------- | --------- |
-| `--bg`         | `oklch(0.14 0.008 260)` | `#07090c` |
-| `--bg-1`       | `oklch(0.17 0.008 260)` | `#0d1013` |
-| `--bg-2`       | `oklch(0.2 0.008 260)`  | `#14161a` |
-| `--line`       | `oklch(0.28 0.008 260)` | `#27292d` |
-| `--line-soft`  | `oklch(0.22 0.008 260)` | `#181b1e` |
-| `--fg`         | `oklch(0.96 0.005 85)`  | `#f3f2ee` |
-| `--fg-1`       | `oklch(0.82 0.008 85)`  | `#c6c4be` |
-| `--fg-2`       | `oklch(0.62 0.008 85)`  | `#888681` |
-| `--fg-3`       | `oklch(0.45 0.008 85)`  | `#575550` |
-| `--accent`     | `oklch(0.86 0.14 185)`  | `#3ceedd` |
-| `--accent-dim` | `oklch(0.5 0.1 185)`    | `#00756b` |
-| `--accent-ink` | `oklch(0.18 0.04 185)`  | `#001714` |
-| `--ok`         | `oklch(0.8 0.15 155)`   | `#61da92` |
-| `--warn`       | `oklch(0.82 0.14 65)`   | `#ffb059` |
-| `--bad`        | `oklch(0.66 0.18 25)`   | `#ec5b57` |
+| Token | OKLCH | sRGB hex |
+| --- | --- | --- |
+| `--bg` | `oklch(0.14 0.008 260)` | `#07090c` |
+| `--bg-1` | `oklch(0.17 0.008 260)` | `#0d1013` |
+| `--bg-2` | `oklch(0.2 0.008 260)` | `#14161a` |
+| `--line` | `oklch(0.28 0.008 260)` | `#27292d` |
+| `--line-soft` | `oklch(0.22 0.008 260)` | `#181b1e` |
+| `--fg` | `oklch(0.96 0.005 85)` | `#f3f2ee` |
+| `--fg-1` | `oklch(0.82 0.008 85)` | `#c6c4be` |
+| `--fg-2` | `oklch(0.72 0.008 85)` | `#a7a49f` |
+| `--fg-3` | `oklch(0.62 0.008 85)` | `#888681` |
+| `--accent` | `oklch(0.86 0.14 185)` | `#3ceedd` |
+| `--accent-dim` | `oklch(0.5 0.1 185)` | `#00756b` |
+| `--accent-ink` | `oklch(0.18 0.04 185)` | `#001714` |
+| `--ok` | `oklch(0.8 0.15 155)` | `#61da92` |
+| `--warn` | `oklch(0.82 0.14 65)` | `#ffb059` |
+| `--bad` | `oklch(0.66 0.18 25)` | `#ec5b57` |
 
 <!-- oklch-table:end -->
 
@@ -111,8 +111,7 @@ manually — run the script instead.
   - Provides a verified reference for license-checker tools (see license gap note below).
 - **npm package:** `@google/design.md@0.1.1` (exact pin, no caret)
 - **Pinned upstream commit SHA:** `97b4df92901b9353fbc71cfe1b51dad1ece01708`
-  - Recorded in `.agents/adopt-design-md-format/pins.json`.
-  - Also recorded in `openspec/config.yaml` → `context.upstream_commit_sha`.
+  - Recorded in `AGENTS.md` ("Symbolic references" table) and `openspec/config.yaml` (`context` block).
 - **Captured at:** 2026-05-02
 
 ### npm package.json license field gap
@@ -151,7 +150,7 @@ This section governs the **drift** gate (CSS tokens outside DESIGN.md), not the 
 
 Tokens: `` `--ink` ``, `` `--bg-alt` ``, `` `--surface` ``, `` `--muted` ``, `` `--primary` ``, `` `--text` ``, `` `--border` ``, `` `--ring` ``, `` `--maxw` ``, `` `--radius` ``, `` `--shadow` ``.
 
-Pre-existing theme primitives that pre-date DESIGN.md adoption. They power the legacy `:root` and `:root[data-theme="…"]` blocks that ship the twilight/midnight/slate palette switch the marketing site relies on today. Each one will either fold into a DESIGN.md frontmatter token (e.g. `--text` → `colors.fg`, `--surface` → `colors.bg-1`) or be retired entirely as the redesign in `update-site-marketing-redesign` lands. Until that work concludes the names cannot be removed without breaking every component that references them, so they live on this allow-list as transitional surface area, scheduled for removal under a future `migrate-legacy-tokens-to-layer` OpenSpec change (not yet filed) coordinated with the redesign archive.
+Pre-existing theme primitives that pre-date DESIGN.md adoption. They power the legacy `:root` and `:root[data-theme="…"]` blocks that ship the twilight/midnight/slate palette switch the marketing site relies on today. Each one will either fold into a DESIGN.md frontmatter token (e.g. `--text` → `colors.fg`, `--surface` → `colors.bg-1`) or be retired entirely as the redesign in `update-site-marketing-redesign` lands. Until that work concludes the names cannot be removed without breaking every component that references them, so they live on this allow-list as transitional surface area, scheduled for removal under the tracked `migrate-legacy-tokens-to-layer` OpenSpec change coordinated with the redesign archive.
 
 ### 6.2 Brand triad
 
@@ -205,7 +204,7 @@ T-shirt-sized `gap` aliases used inside grid and flex layouts. They map onto the
 
 Tokens: `` `--radius` ``, `` `--radius-card` ``, `` `--radius-sm` ``, `` `--radius-tiny` ``, `` `--radius-lg` ``, `` `--radius-xl` ``, `` `--radius-full` ``.
 
-The DESIGN.md `rounded` namespace declares four canonical radii (`sm` = 4px, `md` = 8px, `lg` = 12px, `xl` = 16px). The CSS tokens here are the legacy alias spelling — `--radius-sm` (8px) precedes the DESIGN.md scale and disagrees with it (DESIGN.md `rounded.sm` = 4px). They are kept on the allow-list rather than retired now to avoid a flag-day rename across every Astro component; the future `migrate-legacy-tokens-to-layer` OpenSpec change (not yet filed) will reconcile in a single sweep that maps `--radius-sm` → `--rounded-md`, `--radius-tiny` → `--rounded-sm`, etc. `--radius-full` (999px) is the pill-radius from DESIGN.md §5 "Shapes" line 382 (`Pill | 999px | Standards chips, glow-tag, dots`) and has no `rounded` equivalent (pre-pt376 cite was incorrectly §3.4 "Hero display override" — that section describes the `[data-hero-font]` typography switch, not shape tokens).
+The DESIGN.md `rounded` namespace declares four canonical radii (`sm` = 4px, `md` = 8px, `lg` = 12px, `xl` = 16px). The CSS tokens here are the legacy alias spelling — `--radius-sm` (8px) precedes the DESIGN.md scale and disagrees with it (DESIGN.md `rounded.sm` = 4px). They are kept on the allow-list rather than retired now to avoid a flag-day rename across every Astro component; the tracked `migrate-legacy-tokens-to-layer` OpenSpec change will reconcile in a single sweep that maps `--radius-sm` → `--rounded-md`, `--radius-tiny` → `--rounded-sm`, etc. `--radius-full` (999px) is the pill-radius from DESIGN.md §5 "Shapes" line 382 (`Pill | 999px | Standards chips, glow-tag, dots`) and has no `rounded` equivalent (pre-pt376 cite was incorrectly §3.4 "Hero display override" — that section describes the `[data-hero-font]` typography switch, not shape tokens).
 
 ### 6.11 Layout chrome
 

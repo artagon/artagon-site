@@ -94,3 +94,13 @@ The path map follows D2 in `design.md` and was recorded before performing the co
 - Prerequisite node tests — exit 0 (13/13) using the scoped temporary-Git signing override; `scripts/verify-design-prerequisites.mjs` and `scripts/verify-prerequisites.mjs` — exit 0. Both strict OpenSpec validations — exit 0. Offline Lychee — exit 0 (73 total, 36 unique, 34 OK, 0 errors, 39 excluded).
 - The six focused Vitest files including the scoped package-version gate — exit 0 (6 files, 15 tests). `npm run check`, `npm run lint:sg`, and `npm run build --ignore-scripts=false` — exit 0; the build emitted 23 pages. `test:node` — exit 0 (191/191) with a command-scoped `commit.gpgsign=false` override for temporary Git fixtures.
 - Full default `test:vitest` — exit 1 (94/97 files, 823/827 tests passed) due four 5-second timeouts in `lint-actionlint`, `scripts-tooling`, and two `branch-protection-workflows` tests. Each affected file passed when rerun alone (1/1, 15/15, and 18/18 respectively). No Playwright runner was run, per the implementation rules.
+
+## PR 13 (LAYOUT-13) and 2026-12-22 review reconciliation evidence
+
+- Scope amended in `proposal.md`, `design.md`, and `tasks.md` (`0.1`) from `PR 0–12` to `PR 0–13` to match the committed `LAYOUT-13` (`13.1`–`13.6`) per-change scratch tasks (`F-22`).
+- `LAYOUT-13` (`13.6`) acceptance gates verified on the post-fix integration branch (`fix/2026-12-22-integration`, Node `v24.11.0`, Astro `7.4.5`):
+  - `tests/lint-openspec-change-scratch.test.mts` — exit 0 (4/4; hardened in `F-31` with recursive `mkdirSync`, unique `mkdtempSync`, and exclusive `wx` probe writes).
+  - `tests/lint-clamp-syntax.test.mts` — exit 0 (3/3; hardened in `F-46`).
+  - `tests/server-samples.test.mts` — exit 0 (2/2: real Caddy `v2.11.9` + real `nginx` against `.build/dist/`, after fixing `deploy/Caddyfile` `try_files {path} {path}/index.html =404` and removing invalid `tls stapling`).
+  - `tests/lint-actionlint.test.mts` — exit 0 (1/1; timeout raised to 30s to eliminate the 5s timeout recorded in the R5L12 full run above).
+  - Full `npm run build --ignore-scripts=false`, `npm run check`, `npm run lint:sg:ci`, `npm run verify:skills`, `npm run verify:stack`, `npm run test:node`, `npm run test:vitest`, and `openspec validate standardize-repository-layout --strict` verified in the post-fix integration pass (recorded in the 2026-12-23 verification run). Note: local Node is `v24.11.0` (`>=22.23.4`); Playwright Docker Linux baseline regeneration requires Docker daemon (unrun locally).
