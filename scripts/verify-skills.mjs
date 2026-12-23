@@ -137,9 +137,10 @@ const NETWORK_COMMAND_G = new RegExp(NETWORK_COMMAND.source, "gi");
 // OPUS-R3-03: standalone proxy or package-registry env overrides affect subsequent network calls.
 const PROXY_OR_REGISTRY_ENV_ASSIGN =
   /(?:^|[\s;|&(])(?:(?:https?|all|no|ftp)_proxy|npm_config_registry|npm_config_userconfig|npm_config_globalconfig|pip_index_url|pip_extra_index_url|uv_index_url|cargo_registries_\w+_index|goproxy)\s*=/i;
-// OPUS-R3-02: detect shell/network command lines embedded in binary image polyglots/comments.
+// OPUS-R3-02 / OPUS-R4-02 / OPUS-R4-03: detect shell/network command payloads with printable args
+// embedded in binary image polyglots/comments without false-positiving on random compressed bytes.
 const IMAGE_EMBEDDED_NET_LINE =
-  /^\s*(?:curl|wget|aria2c|nc|ncat|ssh|scp|sftp|rsync|telnet|iwr|irm|invoke-(?:webrequest|restmethod)|npx|pnpx|bunx|uvx|pipx|(?:npm|pnpm|yarn)\s+(?:i|install|add|exec|x|dlx|create|init)|pip3?\s+install|git\s+(?:clone|fetch|pull|ls-remote|submodule)|gh\s+(?:api|repo|release|gist|extension))\b/im;
+  /(?:^|[;|&(/])[ \t]*(?:curl|wget|aria2c|nc|ncat|ssh|scp|sftp|rsync|telnet|iwr|irm|invoke-(?:webrequest|restmethod)|npx|pnpx|bunx|uvx|pipx|(?:npm|pnpm|yarn)[ \t]+(?:i|install|add|exec|x|dlx|create|init)|pip3?[ \t]+install|git[ \t]+(?:clone|fetch|pull|ls-remote|submodule)|gh[ \t]+(?:api|repo|release|gist|extension))[ \t]+[\x21-\x7e][\x20-\x7e]{4,}/im;
 // OPUS-R3-01: canonical npm/npx runner allowlist for registry.npmjs.org.
 const NPM_RUNNER_BOOL_FLAGS = new Set([
   "-g",
