@@ -37,11 +37,19 @@ const allowedElements = new Set([
   "br",
   "img",
 ]);
-const allowedAttributes: Record<string, ReadonlySet<string>> = {
-  a: new Set(["href", "title", "rel"]),
-  img: new Set(["src", "alt", "title"]),
-};
+const allowedAttributes: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["a", new Set(["href", "title", "rel"])],
+  ["img", new Set(["src", "alt", "title"])],
+]);
+/*
+ * Strict attribute allowlist (check-site-quality spec): only `a[href,title,rel]`
+ * and `img[src,alt,title]` are permitted. All other element attributes—including
+ * syntax-tagged fenced-code `code[className]` (`language-*`) and non-1 ordered
+ * list `ol[start]`—are intentionally rejected at build time.
+ */
 const asciiControlsAndWhitespace = /[\u0000-\u0020\u007f]/g;
+const hasAsciiControlsOrWhitespace = /[\u0000-\u0020\u007f]/;
+const mailtoAddressPattern = /^[^/\s?,@]+@[^/\s?,@]+$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -65,26 +73,9 @@ function rejectRawMarkdownHtml(node: unknown): void {
   visitChildren(node, rejectRawMarkdownHtml);
 }
 
-function normalizeAllowedUrl(input: string): string {
-  const candidate = decodeHTML(input).replace(asciiControlsAndWhitespace, "");
+function validateUrlCandidate(candidate: string, kind: "href" | "src"): void {
   if (candidate.length === 0) {
     throw new TypeError("FAQ Markdown URL is empty after normalization");
-  }
-
-  if (candidate.startsWith("#")) return candidate;
-
-  if (/^https:/i.test(candidate)) {
-    const parsed = new URL(candidate);
-    if (parsed.protocol !== "https:")
-      throw new TypeError("FAQ Markdown URL must use HTTPS");
-    return candidate;
-  }
-
-  if (/^mailto:/i.test(candidate)) {
-    const parsed = new URL(candidate);
-    if (parsed.protocol !== "mailto:")
-      throw new TypeError("Invalid mailto URL in FAQ Markdown");
-    return candidate;
   }
 
   if (candidate.startsWith("/")) {
@@ -103,16 +94,86 @@ function normalizeAllowedUrl(input: string): string {
         "FAQ Markdown root-relative URL escaped the site origin",
       );
     }
-    return candidate;
+    return;
+  }
+
+  if (kind === "src") {
+    throw new TypeError(
+      "FAQ Markdown image src URL must be a same-origin single-slash root-relative path",
+    );
+  }
+
+  if (candidate.startsWith("#")) {
+    if (candidate.length === 1) {
+      throw new TypeError("FAQ Markdown fragment URL must not be empty");
+    }
+    return;
+  }
+
+  if (/^https:\/\//i.test(candidate)) {
+    if (/^https:\/\/[^/?#]*\\/i.test(candidate)) {
+      throw new TypeError(
+        "FAQ Markdown HTTPS URL authority must not contain backslashes",
+      );
+    }
+    const parsed = new URL(candidate);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.hostname.length === 0 ||
+      parsed.username.length > 0 ||
+      parsed.password.length > 0
+    ) {
+      throw new TypeError("FAQ Markdown URL must use HTTPS without userinfo");
+    }
+    return;
+  }
+
+  if (/^mailto:/i.test(candidate)) {
+    const parsed = new URL(candidate);
+    const recipients = parsed.pathname.split(",").map((part) => part.trim());
+    if (
+      parsed.protocol !== "mailto:" ||
+      parsed.pathname.trim().length === 0 ||
+      !recipients.every((address) => mailtoAddressPattern.test(address))
+    ) {
+      throw new TypeError(
+        "Invalid mailto URL in FAQ Markdown: non-empty recipient address required",
+      );
+    }
+    return;
   }
 
   throw new TypeError("FAQ Markdown URL scheme or form is not allowed");
 }
 
+function validateAllowedUrl(input: string, kind: "href" | "src"): void {
+  if (hasAsciiControlsOrWhitespace.test(input)) {
+    throw new TypeError(
+      "FAQ Markdown URL must not contain ASCII control characters or whitespace",
+    );
+  }
+  validateUrlCandidate(input, kind);
+
+  // Decode entity references iteratively for validation only; never overwrite
+  // the parsed URL attribute so query parameters like `?a=1&copy=2` stay intact.
+  let decoded = input;
+  for (let pass = 0; pass < 4; pass++) {
+    const next = decodeHTML(decoded);
+    if (next === decoded) break;
+    decoded = next;
+  }
+  if (hasAsciiControlsOrWhitespace.test(decoded)) {
+    throw new TypeError(
+      "FAQ Markdown URL must not decode to ASCII control characters or whitespace",
+    );
+  }
+  validateUrlCandidate(decoded.replace(asciiControlsAndWhitespace, ""), kind);
+}
+
 function validateProperties(tagName: string, properties: unknown): void {
   if (!isRecord(properties))
     throw new TypeError(`Malformed ${tagName} attributes`);
-  const allowed = allowedAttributes[tagName];
+  const allowed = allowedAttributes.get(tagName);
   for (const [name, value] of Object.entries(properties)) {
     if (!allowed?.has(name)) {
       throw new TypeError(
@@ -126,7 +187,7 @@ function validateProperties(tagName: string, properties: unknown): void {
           `FAQ Markdown URL attribute must be a string: ${tagName}[${name}]`,
         );
       }
-      properties[name] = normalizeAllowedUrl(value);
+      validateAllowedUrl(value, name);
       continue;
     }
 
@@ -178,7 +239,7 @@ function validateHast(node: unknown): void {
     );
   }
 
-  if (allowedAttributes[node.tagName]) {
+  if (allowedAttributes.has(node.tagName)) {
     validateProperties(node.tagName, node.properties ?? {});
   } else if (
     node.properties !== undefined &&
@@ -198,6 +259,47 @@ const rejectRawHtml: Plugin<[], MdastRoot> = () => (tree) => {
 const validateConvertedTree: Plugin<[], HastRoot> = () => (tree) => {
   validateHast(tree);
 };
+
+const plainTextParser = unified().use(remarkParse);
+const blockPlainTextNodes = new Set([
+  "paragraph",
+  "listItem",
+  "blockquote",
+  "heading",
+]);
+
+function collectPlainText(node: unknown, parts: string[]): void {
+  if (!isRecord(node) || typeof node.type !== "string") return;
+  if (
+    (node.type === "text" ||
+      node.type === "inlineCode" ||
+      node.type === "code") &&
+    typeof node.value === "string"
+  ) {
+    parts.push(node.value);
+    return;
+  }
+  if (node.type === "image" && typeof node.alt === "string") {
+    parts.push(node.alt);
+    return;
+  }
+  if (node.type === "break") {
+    parts.push(" ");
+    return;
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) collectPlainText(child, parts);
+    if (blockPlainTextNodes.has(node.type)) parts.push(" ");
+  }
+}
+
+/** Extracts plain text from FAQ Markdown via remark-parse for JSON-LD output. */
+export function faqMarkdownToPlainText(source: string): string {
+  const tree = plainTextParser.parse(source);
+  const parts: string[] = [];
+  collectPlainText(tree, parts);
+  return parts.join("").replace(/\s+/g, " ").trim();
+}
 
 const processor = unified()
   .use(remarkParse)

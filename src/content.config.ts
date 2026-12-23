@@ -133,30 +133,41 @@ const pages = defineCollection({
   schema: pageBase,
 });
 
+const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 const writing = defineCollection({
   loader: glob({
     pattern: "**/*.{md,mdx}",
     base: "./src/content/writing",
   }),
-  schema: pageBase.extend({
-    /** ISO 8601 publication date — anchors RSS + sort order. */
-    published: z.coerce.date(),
-    /** Optional update marker; if present, MUST be ≥ published. */
-    updated: z.coerce.date().optional(),
-    /** Hero image URL or path. */
-    cover: z.string().optional(),
-    // USMR Phase 5.5.16-pt164 — `repo` field removed. Pre-pt164 the
-    // schema accepted `repo: z.string().url().optional()` for "code-
-    // anchored posts" companion source links, but ZERO .mdx files
-    // set the value AND ZERO consumers read post.data.repo. Pure
-    // dead schema field. Re-introduce when the first code-anchored
-    // post lands AND the post-detail layout actually renders the
-    // link (mirrors the pt163 heroFont + pt164 accent pattern).
-    /** Author slug — must resolve in the `authors` collection. */
-    author: z.string().optional(),
-    /** Hide post from RSS + index until non-draft. */
-    draft: z.boolean().default(false),
-  }),
+  schema: pageBase
+    .extend({
+      /** ISO 8601 publication date — anchors RSS + sort order. */
+      published: z.coerce.date(),
+      /** Optional update marker; if present, MUST be ≥ published. */
+      updated: z.coerce.date().optional(),
+      /** Hero image URL or path. */
+      cover: z.string().optional(),
+      // USMR Phase 5.5.16-pt164 — `repo` field removed. Pre-pt164 the
+      // schema accepted `repo: z.string().url().optional()` for "code-
+      // anchored posts" companion source links, but ZERO .mdx files
+      // set the value AND ZERO consumers read post.data.repo. Pure
+      // dead schema field. Re-introduce when the first code-anchored
+      // post lands AND the post-detail layout actually renders the
+      // link (mirrors the pt163 heroFont + pt164 accent pattern).
+      /** Author kebab-case slug matching an entry in the `authors` collection. */
+      author: z.string().regex(slugPattern, "author must be a kebab-case slug").optional(),
+      /** Hide post from RSS + index until non-draft. */
+      draft: z.boolean().default(false),
+    })
+    .strict()
+    .refine(
+      (data) => data.updated === undefined || data.updated >= data.published,
+      {
+        message: "updated date must be on or after published date",
+        path: ["updated"],
+      },
+    ),
 });
 
 const authors = defineCollection({
@@ -164,14 +175,16 @@ const authors = defineCollection({
     pattern: "**/*.{md,mdx}",
     base: "./src/content/authors",
   }),
-  schema: z.object({
-    name: z.string().min(1),
-    /** URL slug — kebab-case, matches filename. */
-    slug: z.string().min(1),
-    bio: z.string().optional(),
-    avatar: z.string().optional(),
-    links: z.array(authorLink).default([]),
-  }),
+  schema: z
+    .object({
+      name: z.string().min(1),
+      /** URL slug — kebab-case, matches filename. */
+      slug: z.string().regex(slugPattern, "slug must be kebab-case"),
+      bio: z.string().optional(),
+      avatar: z.string().optional(),
+      links: z.array(authorLink).default([]),
+    })
+    .strict(),
 });
 
 // LAYOUT-11E: this data loader keeps FAQ Markdown in src/data/faq.ts while
@@ -182,7 +195,7 @@ const faqs = defineCollection({
     .object({
       category: z.enum(FAQ_CATEGORIES),
       question: z.string().min(1),
-      answer: z.string(),
+      answer: z.string().min(1),
     })
     .strict(),
 });

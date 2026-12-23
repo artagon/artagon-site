@@ -195,4 +195,11 @@ describe("safeJsonLd — adversarial security", () => {
     expect(out).not.toContain("new Date");
     expect(out).toMatch(/2026-05-07T00:00:00/);
   });
+
+  test("rejects non-JSON top-level values that serialize to undefined", () => {
+    expect(() => safeJsonLd(undefined)).toThrow(TypeError);
+    expect(() => safeJsonLd(() => "x")).toThrow(TypeError);
+    expect(() => safeJsonLd(Symbol("x"))).toThrow(TypeError);
+    expect(() => safeJsonLd({ toJSON: () => undefined })).toThrow(TypeError);
+  });
 });

@@ -17,7 +17,8 @@ for (const { id, category, question, answer } of FAQS) {
     !allowedCategories.has(category) ||
     typeof question !== "string" ||
     question.length === 0 ||
-    typeof answer !== "string"
+    typeof answer !== "string" ||
+    answer.length === 0
   ) {
     throw new TypeError(`Invalid canonical FAQ entry: ${String(id)}`);
   }

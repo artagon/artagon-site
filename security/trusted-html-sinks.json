@@ -4,17 +4,30 @@
       "module": "src/lib/charset.ts",
       "export": "safeJsonLd",
       "contract": {
-        "input": "JSON-compatible structured data",
+        "input": "JSON-serializable structured data (rejects undefined, functions, symbols, and toJSON() => undefined)",
         "output": "JSON.parse-compatible script text with HTML-significant characters escaped",
-        "rejects": ["script termination", "raw HTML element injection"]
+        "rejects": [
+          "script termination",
+          "raw HTML element injection",
+          "non-JSON values"
+        ]
       }
     },
     {
       "module": "src/lib/markdown.ts",
       "export": "renderMarkdown",
+      "helpers": [
+        "src/lib/faq-content.ts",
+        "src/lib/faq-markdown-pipeline.ts"
+      ],
+      "internalMarking": {
+        "module": "astro/runtime/server/index.js",
+        "export": "markHTMLString",
+        "boundary": "Called only in src/lib/markdown.ts on the validated HTML string returned by renderFaqMarkdownSource."
+      },
       "contract": {
-        "input": "FAQ Content Layer value matching canonical id, category, question, and answer",
-        "pipeline": "dedicated unified, remark-parse, remark-smartypants, remark-rehype, and rehype-stringify pipeline; raw HTML disabled and rejected before conversion; HAST raw nodes rejected",
+        "input": "FAQ Content Layer value matching canonical id, category, question, and non-empty answer",
+        "pipeline": "dedicated unified, remark-parse, remark-smartypants, remark-rehype, rehype-stringify, and entities pipeline; raw HTML disabled and rejected before conversion; HAST raw nodes rejected",
         "elements": [
           "p",
           "strong",
@@ -32,13 +45,20 @@
           "a": ["href", "title", "rel"],
           "img": ["src", "alt", "title"]
         },
-        "urls": [
-          "https:",
-          "mailto:",
-          "same-origin single-slash root-relative",
-          "#fragment"
-        ],
-        "serialization": "attribute values are escaped; URLs are entity-decoded and ASCII controls and whitespace are removed before validation"
+        "disallowedAttributesNote": "Strict attribute allowlist intentionally rejects all attributes on non-a/img elements, including fenced-code code[className] (language-*) and ordered-list ol[start].",
+        "urls": {
+          "a.href": [
+            "https:// with non-empty host, no backslashes in authority, and no userinfo",
+            "mailto: with non-empty recipient address",
+            "same-origin single-slash root-relative",
+            "#fragment (non-empty)"
+          ],
+          "img.src": [
+            "same-origin single-slash root-relative (aligned with CSP img-src 'self')"
+          ]
+        },
+        "serialization": "attribute values are escaped; URLs reject ASCII controls/whitespace and are validated in both raw and iteratively entity-decoded forms without overwriting valid parsed URL strings",
+        "callerRestriction": "Production caller restriction to src/components/FaqItem.astro is enforced by LAYOUT-11B (task 11.2); governed subject inventory and lockfile hashing are enforced by LAYOUT-11F (task 11.6)."
       }
     }
   ]

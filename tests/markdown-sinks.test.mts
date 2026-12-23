@@ -1,8 +1,14 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { load } from "cheerio";
 import { isHTMLString } from "astro/runtime/server/index.js";
 import { describe, expect, test } from "vitest";
-import { FAQS } from "../src/data/faq.ts";
-import { renderFaqMarkdownSource } from "../src/lib/faq-markdown-pipeline.ts";
+import { BUILD } from "../build.config.ts";
+import { FAQ_CATEGORIES, FAQS } from "../src/data/faq.ts";
+import {
+  faqMarkdownToPlainText,
+  renderFaqMarkdownSource,
+} from "../src/lib/faq-markdown-pipeline.ts";
 import { renderMarkdown } from "../src/lib/markdown.ts";
 import type { FaqCollectionEntry } from "../src/lib/faq-content.ts";
 
@@ -75,14 +81,15 @@ describe("trusted FAQ Markdown sink", () => {
 
   test("renders only the explicit element and attribute allowlists", async () => {
     const html = await renderFaqMarkdownSource(
-      'First paragraph.  \nSecond line.\n\n**strong** *emphasis* `code`\n\n```\nconst safe = true;\n```\n\n- one\n- two\n\n1. three\n2. four\n\n[link](https://example.invalid/path "title") ![alt](https://example.invalid/image.png "image title")',
+      'First paragraph.  \nSecond line.\n\n**strong** *emphasis* `code`\n\n```\nconst safe = true;\n```\n\n- one\n- two\n\n1. three\n2. four\n\n[link](https://example.invalid/path "title") ![alt](/assets/image.png "image title")',
     );
     const $ = load(html, undefined, false);
-    const tags = new Set(
-      $("*")
-        .toArray()
-        .flatMap((element) => ("tagName" in element ? [element.tagName] : [])),
-    );
+    const elements = $("*")
+      .toArray()
+      .filter(
+        (element): element is Extract<typeof element, { tagName: string }> =>
+          "tagName" in element,
+      );
     const allowedTags = new Set([
       "p",
       "strong",
@@ -96,18 +103,35 @@ describe("trusted FAQ Markdown sink", () => {
       "br",
       "img",
     ]);
-    for (const tag of tags) expect(allowedTags.has(tag), tag).toBe(true);
+    for (const element of elements) {
+      expect(allowedTags.has(element.tagName), element.tagName).toBe(true);
+      if (element.tagName !== "a" && element.tagName !== "img") {
+        expect(
+          Object.keys(element.attribs ?? {}),
+          `<${element.tagName}> must not carry attributes`,
+        ).toEqual([]);
+      }
+    }
     expect($("br")).toHaveLength(1);
     expect($("a").attr("href")).toBe("https://example.invalid/path");
     expect($("a").attr("title")).toBe("title");
-    expect($("img").attr("src")).toBe("https://example.invalid/image.png");
+    expect($("img").attr("src")).toBe("/assets/image.png");
     expect($("img").attr("alt")).toBe("alt");
     expect($("img").attr("title")).toBe("image title");
   });
 
+  test("rejects disallowed attributes on allowlisted elements", async () => {
+    await expect(
+      renderFaqMarkdownSource("```ts\nconst x = 1;\n```"),
+    ).rejects.toThrow(/unexpected attributes: <code>/);
+    await expect(renderFaqMarkdownSource("2. starts at two")).rejects.toThrow(
+      /unexpected attributes: <ol>/,
+    );
+  });
+
   test("quoted image alt and link title stay data after HTML parsing", async () => {
     const markdown =
-      '![x" onerror="alert(1)](https://example.invalid/x "alt title") [safe](https://example.invalid/path "x\\" onmouseover=\\"alert(1)")';
+      '![x" onerror="alert(1)](/assets/x.png "alt title") [safe](https://example.invalid/path "x\\" onmouseover=\\"alert(1)")';
     const html = await renderFaqMarkdownSource(markdown);
     const $ = load(html, undefined, false);
     const image = $("img").first();
@@ -129,7 +153,7 @@ describe("trusted FAQ Markdown sink", () => {
 
   test("entity and control variants in attribute text stay data after parsing", async () => {
     const markdown =
-      '![x&#34;&#x09;onerror=&#34;alert(1)](https://example.invalid/x "alt&#x09;&#34; onerror=&#34;alert(1)") [safe](https://example.invalid/path "x&#34; onmouseover=&#34;alert(1)")';
+      '![x&#34;&#x09;onerror=&#34;alert(1)](/assets/x.png "alt&#x09;&#34; onerror=&#34;alert(1)") [safe](https://example.invalid/path "x&#34; onmouseover=&#34;alert(1)")';
     const html = await renderFaqMarkdownSource(markdown);
     const $ = load(html, undefined, false);
     const image = $("img").first();
@@ -163,11 +187,25 @@ describe("trusted FAQ Markdown sink", () => {
   const rejectedUrls = [
     "//example.invalid/path",
     "/\\\\example.invalid/path",
+    "/%5cexample.invalid/path",
+    "/&amp;#47;example.invalid/path",
     "http://example.invalid/path",
+    "https:example.invalid",
+    "https:/example.invalid/path",
+    "https://",
+    "https://user:pass@example.invalid/path",
+    "https://example.invalid\\@other.invalid/path",
+    "mailto:",
+    "mailto:?subject=hello",
+    "mailto:not-an-email",
+    "mailto:hello@example.invalid,",
+    "mailto://example.invalid",
+    "#",
     "javascript:alert(1)",
     "JaVaScRiPt:alert(1)",
     "java&#x73;cript:alert(1)",
     "java&#x09;script:alert(1)",
+    "java&amp;#x73;cript:alert(1)",
     "vbscript:alert(1)",
     "file:///etc/passwd",
     "blob:https://example.invalid/id",
@@ -181,15 +219,20 @@ describe("trusted FAQ Markdown sink", () => {
     );
   });
 
-  test.each(rejectedUrls)("rejects disallowed image URL %s", async (url) => {
+  test.each([
+    ...rejectedUrls,
+    "https://example.invalid/image.png",
+    "mailto:hello@example.invalid",
+    "#details",
+  ])("rejects disallowed image URL %s", async (url) => {
     await expect(renderFaqMarkdownSource(`![x](<${url}>)`)).rejects.toThrow(
       /URL/,
     );
   });
 
-  test("allows HTTPS, mailto, single-slash same-origin paths, and fragments", async () => {
+  test("allows HTTPS, mailto, single-slash same-origin paths, and fragments without corrupting query strings", async () => {
     const html = await renderFaqMarkdownSource(
-      "[secure](https://example.invalid/path) [email](mailto:hello@example.invalid) [local](/faq?q=one) [fragment](#details)",
+      "[secure](https://example.invalid/path?a=1&copy=2&reg=us) [email](mailto:hello@example.invalid?subject=Hi%20there) [local](/faq?q=one&copy=2) [fragment](#details) ![diagram](/assets/diagram.png?v=1)",
     );
     const $ = load(html);
     expect(
@@ -197,11 +240,22 @@ describe("trusted FAQ Markdown sink", () => {
         .map((_, element) => $(element).attr("href"))
         .get(),
     ).toEqual([
-      "https://example.invalid/path",
-      "mailto:hello@example.invalid",
-      "/faq?q=one",
+      "https://example.invalid/path?a=1&copy=2&reg=us",
+      "mailto:hello@example.invalid?subject=Hi%20there",
+      "/faq?q=one&copy=2",
       "#details",
     ]);
+    expect($("img").attr("src")).toBe("/assets/diagram.png?v=1");
+  });
+
+  test("converts FAQ Markdown to plain text cleanly for JSON-LD", () => {
+    expect(
+      faqMarkdownToPlainText(
+        "**Artagon** supports *OIDC* and _GNAP_ with `DPoP`, [docs](/standards), and ![logo](/assets/x.png).\n\n- First item\n- Second item",
+      ),
+    ).toBe(
+      "Artagon supports OIDC and GNAP with DPoP, docs, and logo. First item Second item",
+    );
   });
 
   test("rejects Markdown-generated elements outside the allowlist", async () => {
@@ -211,5 +265,51 @@ describe("trusted FAQ Markdown sink", () => {
     await expect(renderFaqMarkdownSource("> quoted text")).rejects.toThrow(
       /element is not allowed/,
     );
+  });
+
+  test("built /faq route retains every canonical category, answer, and JSON-LD question", () => {
+    const html = readFileSync(join(BUILD.dist, "faq", "index.html"), "utf8");
+    const $ = load(html);
+
+    const renderedCategories = $(".faq-category")
+      .map((_, el) => $(el).attr("data-category"))
+      .get();
+    const expectedCategories = FAQ_CATEGORIES.filter((cat) =>
+      FAQS.some((faq) => faq.category === cat),
+    );
+    expect(renderedCategories).toEqual(expectedCategories);
+
+    const items = $(".faq-item");
+    expect(items).toHaveLength(FAQS.length);
+    for (const faq of FAQS) {
+      const item = $(`details.faq-item#${faq.id}`);
+      expect(item, faq.id).toHaveLength(1);
+      expect(item.find(".faq-q-text").text().trim(), faq.id).toBe(faq.question);
+      const renderedAnswer = item
+        .find(".faq-answer")
+        .text()
+        .replace(/[‘’]/g, "'")
+        .replace(/[“”]/g, '"')
+        .replace(/\s+/g, " ")
+        .trim();
+      expect(renderedAnswer, faq.id).toBe(plainFaqText(faq.answer));
+    }
+
+    const ldScripts = $('script[type="application/ld+json"]')
+      .toArray()
+      .map((el) => JSON.parse($(el).text()) as Record<string, unknown>);
+    const faqSchema = ldScripts.find((doc) => doc["@type"] === "FAQPage");
+    expect(faqSchema).toBeDefined();
+    const entities = faqSchema?.["mainEntity"] as Array<{
+      name: string;
+      acceptedAnswer: { text: string };
+    }>;
+    expect(entities).toHaveLength(FAQS.length);
+    for (let i = 0; i < FAQS.length; i++) {
+      expect(entities[i]?.name).toBe(FAQS[i]!.question);
+      expect(entities[i]?.acceptedAnswer.text).toBe(
+        faqMarkdownToPlainText(FAQS[i]!.answer),
+      );
+    }
   });
 });

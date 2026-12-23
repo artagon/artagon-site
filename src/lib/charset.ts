@@ -35,5 +35,16 @@
 import serialize from "serialize-javascript";
 
 export function safeJsonLd(payload: unknown): string {
-  return serialize(payload, { isJSON: true, space: 2 });
+  if (
+    payload === undefined ||
+    typeof payload === "function" ||
+    typeof payload === "symbol"
+  ) {
+    throw new TypeError("safeJsonLd requires a JSON-serializable value");
+  }
+  const serialized = serialize(payload, { isJSON: true, space: 2 });
+  if (serialized === "undefined") {
+    throw new TypeError("safeJsonLd requires a JSON-serializable value");
+  }
+  return serialized;
 }
