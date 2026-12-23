@@ -3,13 +3,13 @@ import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 export function graphControls(mode, output) {
-  const modules = {
+  const modules = Object.assign(Object.create(null), {
     "\0pr11:canonical":
       'globalThis.pr11CanonicalLoaded = true; export function safeJsonLd(value) { return "SAFE:" + value; }',
     "\0pr11:impostor":
       'export function safeJsonLd(value) { return "RAW_PROVIDER:" + value; }',
     "\0pr11:proxy": 'export * from "virtual:pr11-impostor";',
-  };
+  });
   const observed = new Map();
   const parsed = new Set();
   let attempts = 0;
@@ -57,7 +57,7 @@ export function graphControls(mode, output) {
         ) {
           return 'export function safeJsonLd() { return "RAW_LOAD_SUBSTITUTE"; }';
         }
-        return modules[id];
+        return Object.hasOwn(modules, id) ? modules[id] : undefined;
       },
     },
     {

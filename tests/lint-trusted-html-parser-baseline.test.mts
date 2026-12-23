@@ -30,6 +30,34 @@ function generatedSinkPositions(code: string) {
   return positions;
 }
 
+function exactOriginalPosition(
+  consumer: SourceMapConsumer,
+  position: { line: number; column: number },
+) {
+  const matches: {
+    path: string | null;
+    line: number | null;
+    column: number | null;
+  }[] = [];
+  consumer.eachMapping((entry) => {
+    if (
+      entry.generatedLine === position.line &&
+      entry.generatedColumn === position.column
+    ) {
+      matches.push({
+        path: entry.source,
+        line: entry.originalLine,
+        column: entry.originalColumn,
+      });
+    }
+  });
+  expect(
+    matches,
+    `expected one exact source-map entry at ${position.line}:${position.column}`,
+  ).toHaveLength(1);
+  return matches[0]!;
+}
+
 describe("LAYOUT-11A Astro parser and source-map controls", () => {
   for (const source of [
     "<div set:html={null} />",
@@ -47,18 +75,12 @@ describe("LAYOUT-11A Astro parser and source-map controls", () => {
       ).toEqual([]);
       const consumer = new SourceMapConsumer(JSON.parse(result.map));
       const actual = generatedSinkPositions(result.code).map((position) =>
-        consumer.originalPositionFor(position),
+        exactOriginalPosition(consumer, position),
       );
       const starts = [...source.matchAll(/set:html/g)].map(
         (match) => match.index,
       );
-      expect(
-        actual.map(({ source: path, line, column }) => ({
-          path,
-          line,
-          column,
-        })),
-      ).toEqual(
+      expect(actual).toEqual(
         starts.map((column) => ({ path: "fixture.astro", line: 1, column })),
       );
     });

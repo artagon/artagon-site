@@ -11,9 +11,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const scratch = resolve(
-  "openspec/changes/standardize-repository-layout/scratch",
-);
+const scratch = resolve(".build/.tmp/trusted-html-fixtures");
 const astroBin = resolve("node_modules/astro/bin/astro.mjs");
 const realConfig = pathToFileURL(resolve("astro.config.ts")).href;
 const fixture = pathToFileURL(
@@ -54,9 +52,9 @@ export default { ...base, outDir: "./dist/", cacheDir: "./cache/",
       timeout: 90_000,
       maxBuffer: 4 * 1024 * 1024,
     });
-    if (result.error || result.status !== 0)
+    if (result.error || result.signal || result.status !== 0)
       throw new Error(
-        `Astro fixture failed: ${result.error ?? result.stderr}\n${result.stdout}`,
+        `Astro fixture failed (status=${String(result.status)}, signal=${String(result.signal)}): ${result.error ?? result.stderr}\n${result.stdout}`,
       );
     return {
       baseline: JSON.parse(

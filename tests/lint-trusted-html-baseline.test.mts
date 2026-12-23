@@ -33,6 +33,15 @@ const scanner = ts.transpile(frozenScanner, {
   target: ts.ScriptTarget.ES2022,
 });
 
+type SgFinding = {
+  ruleId?: unknown;
+  severity?: unknown;
+  range?: {
+    start?: { line?: unknown; column?: unknown };
+    end?: { line?: unknown; column?: unknown };
+  };
+};
+
 function currentControls(input: string) {
   const violations = runInNewContext(
     scanner + '\nscanSource(input, "src/components/Fixture.astro")',
@@ -43,9 +52,44 @@ function currentControls(input: string) {
     ["scan", "--rule", frozenRulePath, "--stdin", "--json"],
     { input, encoding: "utf8" },
   );
-  if (rule.error || (rule.status !== 0 && rule.status !== 1))
-    throw new Error(`Pinned ast-grep failed: ${rule.error ?? rule.stderr}`);
-  return { violations: violations.length, ruleExit: rule.status };
+  if (rule.error || rule.signal || (rule.status !== 0 && rule.status !== 1))
+    throw new Error(
+      `Pinned ast-grep failed (status=${String(rule.status)}, signal=${String(rule.signal)}): ${rule.error ?? rule.stderr}`,
+    );
+  const trimmedStderr = rule.stderr.trim();
+  if (rule.status === 0) {
+    if (trimmedStderr !== "")
+      throw new Error(`Unexpected pinned ast-grep stderr: ${rule.stderr}`);
+  } else if (
+    !/^Error: \d+ error\(s\) found in code\.\r?\nHelp: Scan succeeded and found error level diagnostics in the codebase\.$/.test(
+      trimmedStderr,
+    )
+  ) {
+    throw new Error(`Unexpected pinned ast-grep stderr: ${rule.stderr}`);
+  }
+  const parsed = JSON.parse(rule.stdout) as unknown;
+  if (!Array.isArray(parsed)) {
+    throw new Error(`Expected JSON array from pinned ast-grep, got: ${rule.stdout}`);
+  }
+  const findings = parsed as SgFinding[];
+  for (const finding of findings) {
+    expect(finding.ruleId).toBe("no-set-html-directive");
+    expect(finding.severity).toBe("error");
+    expect(typeof finding.range?.start?.line).toBe("number");
+    expect(typeof finding.range?.start?.column).toBe("number");
+    expect(typeof finding.range?.end?.line).toBe("number");
+    expect(typeof finding.range?.end?.column).toBe("number");
+  }
+  if (rule.status === 1) {
+    expect(findings.length).toBeGreaterThan(0);
+  } else {
+    expect(findings).toHaveLength(0);
+  }
+  return {
+    violations: violations.length,
+    ruleExit: rule.status,
+    ruleHits: findings.length,
+  };
 }
 
 describe("LAYOUT-11A current pre-cutover HTML controls", () => {
@@ -94,6 +138,7 @@ describe("LAYOUT-11A current pre-cutover HTML controls", () => {
         expect(result.violations).toBe(testCase.scanner);
         // Retain the real rule's false positive on small genuine fixtures.
         expect(result.ruleExit).toBe(1);
+        expect(result.ruleHits).toBeGreaterThanOrEqual(1);
       });
     }
   }
@@ -125,6 +170,7 @@ function unrelated(safeJsonLd) { return safeJsonLd("other"); }
     expect(currentControls(source.replace(original, shadow))).toEqual({
       violations: 0,
       ruleExit: 0,
+      ruleHits: 0,
     });
   });
 });
