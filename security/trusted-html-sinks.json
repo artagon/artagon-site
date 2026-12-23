@@ -18,7 +18,7 @@
       "export": "renderMarkdown",
       "helpers": [
         "src/lib/faq-content.ts",
-        "src/lib/faq-markdown-pipeline.ts"
+        "src/lib/faq-markdown-pipeline.ts (renderFaqMarkdownSource for HTML rendering; faqMarkdownToPlainText for plain-text JSON-LD extraction)"
       ],
       "internalMarking": {
         "module": "astro/runtime/server/index.js",

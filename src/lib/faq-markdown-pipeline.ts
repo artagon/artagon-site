@@ -111,9 +111,9 @@ function validateUrlCandidate(candidate: string, kind: "href" | "src"): void {
   }
 
   if (/^https:\/\//i.test(candidate)) {
-    if (/^https:\/\/[^/?#]*\\/i.test(candidate)) {
+    if (/^https:\/\/[^/?#]*[\\@]/i.test(candidate)) {
       throw new TypeError(
-        "FAQ Markdown HTTPS URL authority must not contain backslashes",
+        "FAQ Markdown HTTPS URL authority must not contain backslashes or userinfo",
       );
     }
     const parsed = new URL(candidate);
@@ -271,15 +271,20 @@ const blockPlainTextNodes = new Set([
 function collectPlainText(node: unknown, parts: string[]): void {
   if (!isRecord(node) || typeof node.type !== "string") return;
   if (
-    (node.type === "text" ||
-      node.type === "inlineCode" ||
-      node.type === "code") &&
+    (node.type === "text" || node.type === "inlineCode") &&
     typeof node.value === "string"
   ) {
     parts.push(node.value);
     return;
   }
-  if (node.type === "image" && typeof node.alt === "string") {
+  if (node.type === "code" && typeof node.value === "string") {
+    parts.push(node.value, " ");
+    return;
+  }
+  if (
+    (node.type === "image" || node.type === "imageReference") &&
+    typeof node.alt === "string"
+  ) {
     parts.push(node.alt);
     return;
   }

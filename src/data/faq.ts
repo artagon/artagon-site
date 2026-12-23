@@ -15,7 +15,7 @@ export const FAQ_CATEGORIES = [
 ] as const;
 
 export const FAQS: FaqItem[] = [
-  // Answers are Markdown strings rendered via the Astro Markdown pipeline.
+  // Answers are Markdown strings rendered via the dedicated unified FAQ pipeline.
   // Platform Overview
   {
     id: "what-is-artagon",

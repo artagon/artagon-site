@@ -193,6 +193,8 @@ describe("trusted FAQ Markdown sink", () => {
     "https:example.invalid",
     "https:/example.invalid/path",
     "https://",
+    "https://:@example.invalid/path",
+    "https://@example.invalid/path",
     "https://user:pass@example.invalid/path",
     "https://example.invalid\\@other.invalid/path",
     "mailto:",
@@ -256,6 +258,11 @@ describe("trusted FAQ Markdown sink", () => {
     ).toBe(
       "Artagon supports OIDC and GNAP with DPoP, docs, and logo. First item Second item",
     );
+    expect(
+      faqMarkdownToPlainText(
+        "Run:\n\n```\nartagon login\n```\n\nThen verify ![Artagon logo][logo].\n\n[logo]: /assets/logo.svg",
+      ),
+    ).toBe("Run: artagon login Then verify Artagon logo.");
   });
 
   test("rejects Markdown-generated elements outside the allowlist", async () => {
@@ -282,8 +289,11 @@ describe("trusted FAQ Markdown sink", () => {
     const items = $(".faq-item");
     expect(items).toHaveLength(FAQS.length);
     for (const faq of FAQS) {
-      const item = $(`details.faq-item#${faq.id}`);
-      expect(item, faq.id).toHaveLength(1);
+      const categoryBlock = $(
+        `.faq-category[data-category="${faq.category}"]`,
+      );
+      const item = categoryBlock.find(`details.faq-item#${faq.id}`);
+      expect(item, `${faq.category}/${faq.id}`).toHaveLength(1);
       expect(item.find(".faq-q-text").text().trim(), faq.id).toBe(faq.question);
       const renderedAnswer = item
         .find(".faq-answer")
@@ -307,8 +317,10 @@ describe("trusted FAQ Markdown sink", () => {
     expect(entities).toHaveLength(FAQS.length);
     for (let i = 0; i < FAQS.length; i++) {
       expect(entities[i]?.name).toBe(FAQS[i]!.question);
-      expect(entities[i]?.acceptedAnswer.text).toBe(
-        faqMarkdownToPlainText(FAQS[i]!.answer),
+      // Compare independently against normalized canonical FAQ text (avoid
+      // circular comparison against the production converter).
+      expect(entities[i]?.acceptedAnswer.text, FAQS[i]!.id).toBe(
+        plainFaqText(FAQS[i]!.answer),
       );
     }
   });
