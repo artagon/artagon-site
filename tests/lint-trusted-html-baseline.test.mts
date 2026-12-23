@@ -57,29 +57,37 @@ function currentControls(input: string) {
       `Pinned ast-grep failed (status=${String(rule.status)}, signal=${String(rule.signal)}): ${rule.error ?? rule.stderr}`,
     );
   const trimmedStderr = rule.stderr.trim();
+  let stderrCount = 0;
   if (rule.status === 0) {
     if (trimmedStderr !== "")
       throw new Error(`Unexpected pinned ast-grep stderr: ${rule.stderr}`);
-  } else if (
-    !/^Error: \d+ error\(s\) found in code\.\r?\nHelp: Scan succeeded and found error level diagnostics in the codebase\.$/.test(
-      trimmedStderr,
-    )
-  ) {
-    throw new Error(`Unexpected pinned ast-grep stderr: ${rule.stderr}`);
+  } else {
+    const match = trimmedStderr.match(
+      /^Error: (\d+) error\(s\) found in code\.\r?\nHelp: Scan succeeded and found error level diagnostics in the codebase\.$/,
+    );
+    if (!match) {
+      throw new Error(`Unexpected pinned ast-grep stderr: ${rule.stderr}`);
+    }
+    stderrCount = Number(match[1]);
   }
   const parsed = JSON.parse(rule.stdout) as unknown;
   if (!Array.isArray(parsed)) {
     throw new Error(`Expected JSON array from pinned ast-grep, got: ${rule.stdout}`);
   }
   const findings = parsed as SgFinding[];
+  const inputLines = input.split("\n");
+  const expectedEndLine = inputLines.length - 1;
+  const expectedEndCol = inputLines[expectedEndLine]!.length;
   for (const finding of findings) {
     expect(finding.ruleId).toBe("no-set-html-directive");
     expect(finding.severity).toBe("error");
-    expect(typeof finding.range?.start?.line).toBe("number");
-    expect(typeof finding.range?.start?.column).toBe("number");
-    expect(typeof finding.range?.end?.line).toBe("number");
-    expect(typeof finding.range?.end?.column).toBe("number");
+    expect(finding.range?.start).toEqual({ line: 0, column: 0 });
+    expect(finding.range?.end).toEqual({
+      line: expectedEndLine,
+      column: expectedEndCol,
+    });
   }
+  expect(findings).toHaveLength(stderrCount);
   if (rule.status === 1) {
     expect(findings.length).toBeGreaterThan(0);
   } else {
@@ -138,7 +146,7 @@ describe("LAYOUT-11A current pre-cutover HTML controls", () => {
         expect(result.violations).toBe(testCase.scanner);
         // Retain the real rule's false positive on small genuine fixtures.
         expect(result.ruleExit).toBe(1);
-        expect(result.ruleHits).toBeGreaterThanOrEqual(1);
+        expect(result.ruleHits).toBe(1);
       });
     }
   }
