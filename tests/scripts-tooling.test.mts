@@ -999,7 +999,17 @@ describe("developer tooling script regressions", () => {
     if (spawnSync("which", ["su"]).status === 0) {
       return run(
         "su",
-        ["-s", "/bin/bash", "nobody", "-c", '"$1" "$2"', "--", script, target],
+        [
+          "-s",
+          "/bin/bash",
+          "nobody",
+          "-c",
+          'bash "$1" "$2"',
+          "--",
+          "analyze-runner",
+          script,
+          target,
+        ],
         cwd,
       );
     }

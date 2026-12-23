@@ -134,6 +134,49 @@ const BANG_FENCE_INJECTION = /(?:```|~~~)!/;
 const ANY_SCHEME_URL = /\b([a-z][a-z0-9+.-]{1,15}):\/\/[^\s"'`)<>\]};|&]+/gi;
 const QUOTE_SPLIT_SCHEME = /\b[a-z][a-z0-9+.-]{1,15}:\/\/["'`\\]/i;
 const NETWORK_COMMAND_G = new RegExp(NETWORK_COMMAND.source, "gi");
+// OPUS-R3-03: standalone proxy or package-registry env overrides affect subsequent network calls.
+const PROXY_OR_REGISTRY_ENV_ASSIGN =
+  /(?:^|[\s;|&(])(?:(?:https?|all|no|ftp)_proxy|npm_config_registry|npm_config_userconfig|npm_config_globalconfig|pip_index_url|pip_extra_index_url|uv_index_url|cargo_registries_\w+_index|goproxy)\s*=/i;
+// OPUS-R3-02: detect shell/network command lines embedded in binary image polyglots/comments.
+const IMAGE_EMBEDDED_NET_LINE =
+  /^\s*(?:curl|wget|aria2c|nc|ncat|ssh|scp|sftp|rsync|telnet|iwr|irm|invoke-(?:webrequest|restmethod)|npx|pnpx|bunx|uvx|pipx|(?:npm|pnpm|yarn)\s+(?:i|install|add|exec|x|dlx|create|init)|pip3?\s+install|git\s+(?:clone|fetch|pull|ls-remote|submodule)|gh\s+(?:api|repo|release|gist|extension))\b/im;
+// OPUS-R3-01: canonical npm/npx runner allowlist for registry.npmjs.org.
+const NPM_RUNNER_BOOL_FLAGS = new Set([
+  "-g",
+  "--global",
+  "-D",
+  "--save-dev",
+  "-S",
+  "--save",
+  "-P",
+  "--save-prod",
+  "-E",
+  "--save-exact",
+  "-O",
+  "--save-optional",
+  "-y",
+  "--yes",
+  "--no-install",
+  "--offline",
+  "--prefer-offline",
+  "--ignore-scripts",
+  "--no-save",
+  "--no-audit",
+  "--no-fund",
+  "--silent",
+  "--quiet",
+]);
+const NPM_INSTALL_SUBCOMMANDS = new Set([
+  "i",
+  "install",
+  "add",
+  "exec",
+  "x",
+  "dlx",
+]);
+// Plain npm registry package spec only (no git@, github:, URLs, tarballs, or bare owner/repo).
+const PLAIN_NPM_SPEC =
+  /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(?:@[0-9^~><=a-zA-Z0-9._+-]+)?$/;
 // Case-sensitive canonical curl/wget flag allowlists (OPUS-R2-01 / OPUS-R2-04 / R2-02).
 const CURL_BOOL_SHORT = new Set([
   "f",
@@ -266,13 +309,6 @@ const IGNORED_WALK_DIRS = new Set([
   "dist",
 ]);
 const NESTED_SKILL_PARENTS = new Set([".agents", ".claude", ".codex", ".gemini"]);
-const IMPLIED_HOSTS = [
-  [/\b(npx|pnpx|bunx|bun\s+x|npm|pnpm|yarn)\b/i, "registry.npmjs.org"],
-  [/\b(pip3?|pipx|uvx)\b/i, "pypi.org"],
-  [/\bcargo\b/i, "crates.io"],
-  [/\bgo\s+(install|get)\b/i, "proxy.golang.org"],
-  [/\bgh\b/i, "api.github.com"],
-];
 
 /** @typedef {{ skill: string, code: string, detail: string }} Finding */
 
@@ -586,9 +622,10 @@ function isValidGif(buf) {
 }
 
 function isValidImage(rel, buf) {
-  // Reject text/NUL polyglots (e.g. `GIF89a=1\ncurl ... | sh\n#\0\n:;`): real raster
-  // images contain non-text binary bytes and valid structural container blocks.
+  // Reject text/NUL polyglots and raster containers embedding network command lines
+  // (OPUS-05 / OPUS-R2-03 / OPUS-R3-02).
   if (!decode(buf).binary) return false;
+  if (IMAGE_EMBEDDED_NET_LINE.test(buf.toString("latin1"))) return false;
   const ext = rel.toLowerCase().split(".").pop();
   if (ext === "png") return isValidPng(buf);
   if (ext === "jpg" || ext === "jpeg") {
@@ -907,27 +944,22 @@ function analyzeCurlWgetLine(line, hosts) {
         continue;
       }
       const chars = tok.slice(1);
-      if (
-        (isCurl && (chars.startsWith("x") || chars.startsWith("K"))) ||
-        (!isCurl && (chars.startsWith("e") || chars.startsWith("i")))
-      ) {
-        hosts.add("<proxy-or-config-flag>");
-        continue;
-      }
-      if (isCurl && chars.includes("k")) {
-        hosts.add("<insecure-tls-flag>");
-        continue;
-      }
-      let allBool = true;
+      let flagReason = null;
       for (const ch of chars) {
-        if (!boolShort.has(ch)) {
-          allBool = false;
-          break;
+        if (boolShort.has(ch)) continue;
+        if (
+          (isCurl && (ch === "x" || ch === "K")) ||
+          (!isCurl && (ch === "e" || ch === "i"))
+        ) {
+          flagReason = "<proxy-or-config-flag>";
+        } else if (isCurl && ch === "k") {
+          flagReason = "<insecure-tls-flag>";
+        } else {
+          flagReason = `<disallowed-flag:${tok}>`;
         }
+        break;
       }
-      if (!allBool) {
-        hosts.add(`<disallowed-flag:${tok}>`);
-      }
+      if (flagReason) hosts.add(flagReason);
       continue;
     }
     parseStrictHttpUrl(tok, hosts);
@@ -936,10 +968,63 @@ function analyzeCurlWgetLine(line, hosts) {
   if (urlCount === 0) hosts.add("<missing-url>");
 }
 
+function analyzeNpmRunnerLine(line, hosts) {
+  const parsed = tokenizeCanonicalShellLine(line);
+  if (!parsed.ok) {
+    hosts.add(parsed.reason);
+    return;
+  }
+  const toks = parsed.tokens;
+  const cmd = toks[0].quoted ? "" : toks[0].value.toLowerCase();
+  let startIdx = 1;
+  if (cmd === "npm" || cmd === "pnpm" || cmd === "yarn") {
+    const sub = toks[1] && !toks[1].quoted ? toks[1].value.toLowerCase() : "";
+    if (!NPM_INSTALL_SUBCOMMANDS.has(sub)) {
+      hosts.add("<unverified-command>");
+      return;
+    }
+    startIdx = 2;
+  } else if (cmd === "bun") {
+    const sub = toks[1] && !toks[1].quoted ? toks[1].value.toLowerCase() : "";
+    if (sub !== "x") {
+      hosts.add("<unverified-command>");
+      return;
+    }
+    startIdx = 2;
+  } else if (cmd !== "npx" && cmd !== "pnpx" && cmd !== "bunx") {
+    hosts.add("<non-canonical-command>");
+    return;
+  }
+
+  let specCount = 0;
+  for (let i = startIdx; i < toks.length; i++) {
+    const { value: tok, quoted } = toks[i];
+    if (!quoted && tok.startsWith("-")) {
+      if (!NPM_RUNNER_BOOL_FLAGS.has(tok)) {
+        hosts.add(`<disallowed-flag:${tok}>`);
+      }
+      continue;
+    }
+    if (!PLAIN_NPM_SPEC.test(tok)) {
+      hosts.add(`<disallowed-package-spec:${tok}>`);
+      continue;
+    }
+    specCount++;
+  }
+  if (specCount === 0) {
+    hosts.add("<missing-package-spec>");
+    return;
+  }
+  hosts.add("registry.npmjs.org");
+}
+
 function hostsOf(line) {
   const hosts = new Set();
   if (QUOTE_SPLIT_SCHEME.test(line)) {
     hosts.add("<obfuscated-url>");
+  }
+  if (PROXY_OR_REGISTRY_ENV_ASSIGN.test(line)) {
+    hosts.add("<env-assignment>");
   }
   for (const m of line.matchAll(ANY_SCHEME_URL)) {
     const scheme = m[1].toLowerCase();
@@ -968,28 +1053,18 @@ function hostsOf(line) {
     }
     if (/\b(?:curl|wget)\b/i.test(line)) {
       analyzeCurlWgetLine(line, hosts);
+    } else if (
+      /^\s*(?:npx|pnpx|bunx|bun\s+x|(?:npm|pnpm|yarn)\s+(?:i|install|add|exec|x|dlx))\b/i.test(
+        line,
+      )
+    ) {
+      analyzeNpmRunnerLine(line, hosts);
     } else {
-      if (/\\\s*$/.test(line)) hosts.add("<line-continuation>");
-      if (
-        /(?:^|[\s;|&(])(?:(?:https?|all|no|ftp)_proxy|npm_config_registry|pip_index_url|pip_extra_index_url|uv_index_url|cargo_registries_\w+_index|goproxy)\s*=/i.test(
-          line,
-        )
-      ) {
-        hosts.add("<env-assignment>");
-      }
-      if (
-        /(?:^|\s)(?:--registry|--index-url|--extra-index-url|--find-links)(?:=|\s|$)/i.test(
-          line,
-        )
-      ) {
-        hosts.add("<registry-override-flag>");
-      }
-      if (/(?:&&|\|\||[;|`$]|\$\()/.test(line)) {
-        hosts.add("<shell-metachar>");
-      }
+      // OPUS-R3-01: fail closed for all other network commands under an allowlist;
+      // lines using ssh, scp, gh, git clone, iwr, etc. require explicit acknowledgement.
+      hosts.add("<unverified-command>");
     }
   }
-  for (const [re, host] of IMPLIED_HOSTS) if (re.test(line)) hosts.add(host);
   return hosts;
 }
 
@@ -1168,6 +1243,7 @@ function scanSkill(label, dir, entry, add) {
         fence !== null && (fence.isBang || SHELL_LANG.test(fence.lang));
       if (
         NETWORK_COMMAND.test(line) ||
+        PROXY_OR_REGISTRY_ENV_ASSIGN.test(line) ||
         (!textType && SCRIPT_NETWORK.test(line)) ||
         (inShellFence && /https?:\/\//i.test(line))
       ) {

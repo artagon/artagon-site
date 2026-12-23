@@ -182,7 +182,8 @@ function hasActiveTrailingSlashNever(sourceText: string): boolean {
         }
         continue;
       }
-      if (!ts.isPropertyAssignment(prop)) continue;
+      // ASTRA-06: resolve property names before member-kind filtering so getters/methods cannot override silently.
+      if (!("name" in prop) || !prop.name) continue;
       let key: string | null = null;
       if (ts.isIdentifier(prop.name) || ts.isStringLiteralLike(prop.name)) {
         key = prop.name.text;
@@ -200,9 +201,11 @@ function hasActiveTrailingSlashNever(sourceText: string): boolean {
         }
       }
       if (key === "trailingSlash") {
-        effective = ts.isStringLiteralLike(prop.initializer)
-          ? prop.initializer.text
-          : null;
+        effective =
+          ts.isPropertyAssignment(prop) &&
+          ts.isStringLiteralLike(prop.initializer)
+            ? prop.initializer.text
+            : null;
       }
     }
     return effective === "never";
@@ -298,6 +301,11 @@ describe("LHCI URLs vs astro.config trailingSlash (pt195)", () => {
     expect(
       hasActiveTrailingSlashNever(
         'export default defineConfig({ trailingSlash: "never", ["trailingSlash"]: "always" });\n',
+      ),
+    ).toBe(false);
+    expect(
+      hasActiveTrailingSlashNever(
+        'const key: string = "trailingSlash";\nexport default defineConfig({ trailingSlash: "never", get [key]() { return "always" as const; } });\n',
       ),
     ).toBe(false);
   });

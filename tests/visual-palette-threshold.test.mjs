@@ -122,7 +122,7 @@ function policyConfigErrors(sourceText) {
     );
   }
 
-  const localInitializers = variableInitializers(source);
+  const localInitializers = moduleScopeInitializers(source);
   for (const name of importedNames) {
     if (localInitializers.has(name)) {
       errors.push(
@@ -172,7 +172,8 @@ function policyConfigErrors(sourceText) {
 
   // F-29 / ASTRA-05: reject any project-level expect/toHaveScreenshot overrides,
   // including aliased identifiers, local project arrays, and unanalyzed spreads.
-  const initializers = variableInitializers(source);
+  // Use module-scope bindings only so nested helper declarations cannot shadow exported references.
+  const initializers = localInitializers;
   const resolveExpr = (expr, seen = new Set()) => {
     let cur = expr;
     while (cur && ts.isParenthesizedExpression(cur)) cur = cur.expression;
@@ -243,6 +244,19 @@ function policyConfigErrors(sourceText) {
   }
 
   return errors;
+}
+
+function moduleScopeInitializers(source) {
+  const initializers = new Map();
+  for (const stmt of source.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const decl of stmt.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name) && decl.initializer) {
+        initializers.set(decl.name.text, decl.initializer);
+      }
+    }
+  }
+  return initializers;
 }
 
 function variableInitializers(source) {
@@ -467,6 +481,30 @@ test("policy guard rejects unimported/shadowed VISUAL_SCREENSHOT_POLICY and proj
     });
   `;
   assert.match(policyConfigErrors(localDevicesSpread).join("\n"), /projects\[\]/);
+
+  // ASTRA-05: nested helper declarations must not hide module-scope project overrides or shadow imported devices.
+  const nestedProjectsHelper = `
+    import { VISUAL_SCREENSHOT_POLICY } from "./tests/helpers/visual-screenshot-policy.ts";
+    const chrome = { name: "chromium", expect: { toHaveScreenshot: { threshold: 0.5 } } };
+    const projects = [chrome];
+    function preview() { const projects = [{ name: "preview" }]; return projects; }
+    export default defineConfig({
+      expect: { toHaveScreenshot: VISUAL_SCREENSHOT_POLICY },
+      projects,
+    });
+  `;
+  assert.match(policyConfigErrors(nestedProjectsHelper).join("\n"), /projects\[\]/);
+
+  const nestedLocalDevices = `
+    import { defineConfig, devices } from "@playwright/test";
+    import { VISUAL_SCREENSHOT_POLICY } from "./tests/helpers/visual-screenshot-policy.ts";
+    function helper() { const devices = { x: {} }; return devices; }
+    export default defineConfig({
+      expect: { toHaveScreenshot: VISUAL_SCREENSHOT_POLICY },
+      projects: [{ name: "chromium", ...devices["Desktop Chrome"] }],
+    });
+  `;
+  assert.deepEqual(policyConfigErrors(nestedLocalDevices), []);
 });
 
 for (const option of FORBIDDEN_SCREENSHOT_OPTIONS) {
