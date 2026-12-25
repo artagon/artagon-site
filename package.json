@@ -81,12 +81,12 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@astrojs/markdown-remark": "7.3.5",
-    "@astrojs/mdx": "8.1.2",
-    "@astrojs/react": "7.1.2",
-    "@astrojs/rss": "4.0.19",
-    "@astrojs/sitemap": "3.7.4",
-    "astro": "7.4.5",
+    "@astrojs/markdown-remark": "7.4.0",
+    "@astrojs/mdx": "8.2.1",
+    "@astrojs/react": "7.1.11",
+    "@astrojs/rss": "4.0.20",
+    "@astrojs/sitemap": "3.7.8",
+    "astro": "7.5.3",
     "entities": "4.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
