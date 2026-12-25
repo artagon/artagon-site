@@ -3,7 +3,7 @@
 // close the `any` propagation through `src/lib/charset.ts:safeJsonLd`
 // flagged by the 2026-05-09 security review's type-design lens.
 //
-// API surface mirrors the v6.0.x public contract per
+// API surface mirrors the v7.x public contract per
 //   https://github.com/yahoo/serialize-javascript#user-content-api
 // We only consume `isJSON` + `space`; the other flags are typed but
 // unused by the current callers.
