@@ -59,6 +59,7 @@ function step(name: string, job: Job): Step {
 }
 
 const playwright = workflow("playwright");
+const agentsCheck = workflow("agents-check");
 const deploy = workflow("deploy");
 const drift = workflow("design-md-drift");
 const specCompliance = workflow("pr-spec-compliance");
@@ -302,6 +303,22 @@ describe("browser CI routing", () => {
     expect(installServer.env?.CADDY_SHA256).toMatch(/^[0-9a-f]{64}$/);
     expect(installServerIndex).toBeGreaterThanOrEqual(0);
     expect(vitestIndex).toBeGreaterThan(installServerIndex);
+  });
+
+  test("agents-check installs frozen dependencies before running verify-skills.mjs", () => {
+    const job = agentsCheck.jobs.check!;
+    const stepNames = job.steps.map(({ name }) => name);
+    const installIndex = stepNames.indexOf(
+      "Install dependencies (frozen lockfile)",
+    );
+    const verifyIndex = stepNames.indexOf(
+      "Verify agent skills (skills-lock.json)",
+    );
+    expect(installIndex).toBeGreaterThanOrEqual(0);
+    expect(verifyIndex).toBeGreaterThan(installIndex);
+    expect(
+      step("Install dependencies (frozen lockfile)", job).run?.trim(),
+    ).toBe("npm ci");
   });
 
   test("the dedicated a11y job selects the axe and a11y files", () => {
