@@ -10,7 +10,7 @@ Use this checklist to verify that all icons are correctly integrated across diff
 - [x] Favicon.ico generated
 - [x] Safari pinned tab SVG (monochrome) created
 - [x] SHA-256 checksums generated for all files
-- [x] Icons copied to `dist/` directory during build
+- [x] Icons copied to `.build/dist/` directory during build
 - [x] Web manifest (`site.webmanifest`) created and valid JSON
 - [x] BrowserConfig.xml created for Windows tiles
 
@@ -65,7 +65,7 @@ Use this checklist to verify that all icons are correctly integrated across diff
 
 ```bash
 # Check built HTML includes all required tags
-grep -E "(icon|manifest|apple-touch)" dist/index.html
+grep -E "(icon|manifest|apple-touch)" .build/dist/index.html
 ```
 
 Expected tags:
@@ -169,11 +169,11 @@ Checksums are available for SRI validation:
 
 ```bash
 # View checksums
-ls public/icons/checksums/
+ls .build/reports/icon-checksums/
 
 # Example: icon-32.png SHA-256
-cat public/icons/checksums/icon-32.png.sha256.base64
-cat public/icons/checksums/icon-32.png.sha256.hex
+cat .build/reports/icon-checksums/icon-32.png.sha256.base64
+cat .build/reports/icon-checksums/icon-32.png.sha256.hex
 ```
 
 ## 🐛 Troubleshooting
@@ -192,12 +192,7 @@ bash scripts/icons/make-icons.sh
 
 ### Issue: Android icon appears clipped
 
-**Solution:** Increase maskable padding. Edit `scripts/icons/make-icons.sh`:
-
-```bash
-# Change from 80% to 75% for more padding
-sips -z 768 768 tmp/icons/mark-1024.png --out tmp/icons/mark-pad.png
-```
+**Solution:** `scripts/icons/make-icons.sh` uses a `mktemp -d` temporary directory (`$TMP_DIR`) and copies `icon-512.png` directly to `icon-maskable-512.png` without automatic padding. For production maskable assets, add safe-area padding (75–80% inner logo scale on the brand background) directly to `public/icons/icon-maskable-512.png` and re-run checksum generation.
 
 ### Issue: Safari pinned tab icon not visible
 

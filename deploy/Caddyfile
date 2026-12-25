@@ -2,7 +2,6 @@ artagon.com, www.artagon.com {
   encode zstd gzip
   tls {
     protocols tls1.2 tls1.3
-    stapling
   }
   header {
     Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -11,6 +10,11 @@ artagon.com, www.artagon.com {
     Content-Security-Policy "frame-ancestors 'none'"
   }
   root * /var/www/artagon-web/dist
+  # LAYOUT-08A: serve the static error document with the original 404 status.
+  try_files {path} {path}/index.html =404
   file_server
-  try_files {path} {path}/ /index.html
+  handle_errors {
+    rewrite * /{err.status_code}.html
+    file_server
+  }
 }

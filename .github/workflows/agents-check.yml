@@ -9,15 +9,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
+    # USMR 14.82 (site-pep): required checks need unique display names.
+    name: agents-check
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
+        with:
+          persist-credentials: false
       - name: Ensure required agent files exist
         run: |
           test -f .agents/AGENT_MANIFEST.yaml
           test -f .agents/llm-config.json
           test -f .agents/policies/guardrails.md
           test -f .agents/context/vision-and-roadmap-full.md
+      # add-agent-skills-supply-chain 2.4: skill provenance, integrity and
+      # content gate (uses pinned `yaml` for frontmatter parsing), plus the
+      # stack-contract gate behind artagon-stack-guard.
+      - name: Setup Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.0.0
+        with: { node-version-file: .nvmrc, cache: "npm" }
+      - name: Install dependencies (frozen lockfile)
+        run: npm ci
+      - name: Verify agent skills (skills-lock.json)
+        run: node scripts/verify-skills.mjs
+      - name: Verify stack contract
+        run: node scripts/verify-stack.mjs

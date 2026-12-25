@@ -26,7 +26,5 @@ This codebase has a documented failure mode: DESIGN.md prose drifts from the imp
 
 Known gaps from the 2026-10-20 review (beads under epic `site-2m1`):
 
-- `lint:tokens` exits 0 when a tracked file cannot be read (`site-2m1.20`).
 - Untracked files are invisible to `lint:tokens` because it walks `git ls-files`. CI is unaffected; locally, re-run the gate after `git add`.
-- No gate scans `.ts`/`.tsx` for raw colors, so a React `style={{ color: "#fff" }}` passes every color gate (`site-2m1.48`).
-- Documentation drift between `build.config.json`, generated configs, and docs is tracked in `site-2m1.46`.
+- Resolved in Phase 14: `lint:tokens` now exits 2 on non-ENOENT read errors (`site-2m1.20`), ast-grep rules `no-raw-color-style-object-ts` / `no-raw-color-style-object-tsx` cover raw colors in `.ts`/`.tsx` style objects (`site-2m1.48`), and `build.config.json` / generated configs / docs drift was reconciled (`site-2m1.46`).

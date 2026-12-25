@@ -10,9 +10,9 @@ export async function waitForTrustChainFinalDecision(
   page: Page,
 ): Promise<void> {
   const trustChain = page.locator(".trust-chain");
-  await expect(trustChain).not.toHaveAttribute(
+  await expect(trustChain).toHaveAttribute(
     "data-decision-final",
-    "pending",
+    /^(permit|deny)$/,
     { timeout: HYDRATION_TIMEOUT_MS },
   );
 }

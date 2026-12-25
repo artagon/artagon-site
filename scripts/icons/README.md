@@ -30,7 +30,7 @@ The script creates icons in `public/icons/`:
 
 ### Verification
 
-- `checksums/` - SHA-256 digests (base64 and hex) for all generated files
+- `.build/reports/icon-checksums/` - SHA-256 digests (base64 and hex) for all generated files, independent of `OUT`
 
 ## Configuration
 
@@ -55,7 +55,7 @@ BRAND_BG="#000000" MASK_BG="#111111" bash scripts/icons/make-icons.sh
 - `OUT` - Output directory (default: `public/icons`)
 - `BRAND_BG` - Brand background color (default: `#0B1220`)
 - `MASK_BG` - Maskable icon background (default: `#0B1220`)
-- `PINNED_COLOR` - Safari pinned tab color (default: `#0EA5E9` — note: pt107 caught that the canonical brand-teal pinned-tab color is `#3ceedd` (`oklch(0.86 0.14 185)`), not the pre-pt107 sky blue `#0EA5E9`; the canonical value lives at `src/layouts/BaseLayout.astro:37` `<SeoIcons pinnedColor="#3ceedd" />`. The variable is set in `scripts/icons/make-icons.sh:14` but is not currently consumed by the script — the Safari pinned-tab SVG is emitted via heredoc with hardcoded `currentColor`. Override at script invocation if you regenerate icons; the runtime canonical color is sourced from `BaseLayout.astro` regardless.)
+- `PINNED_COLOR` - Safari pinned tab color (default: `#0EA5E9` — note: pt107 caught that the canonical brand-teal pinned-tab color is `#3ceedd` (`oklch(0.86 0.14 185)`), not the pre-pt107 sky blue `#0EA5E9`; the canonical value lives at `src/layouts/BaseLayout.astro:37` `<SeoIcons pinnedColor="#3ceedd" />`. The variable is set in `scripts/icons/make-icons.sh:14` but is not currently consumed by the script — the Safari pinned-tab SVG is emitted via heredoc with monochrome `#000` paths per Safari's mask-icon specification. Override at script invocation if you regenerate icons; the runtime canonical color is sourced from `BaseLayout.astro` regardless.)
 
 ## Requirements
 
@@ -100,8 +100,9 @@ public/icons/
 ├── icon-maskable-512.png
 ├── apple-touch-icon.png
 ├── favicon.ico
-├── safari-pinned-tab.svg
-└── checksums/
+└── safari-pinned-tab.svg
+
+.build/reports/icon-checksums/
     ├── icon-16.png.sha256.base64
     ├── icon-16.png.sha256.hex
     └── ... (checksums for all files)
@@ -152,8 +153,8 @@ Add to your `<head>`:
 
 ### Issue: Maskable icon gets cropped on Android
 
-- **Current**: Script uses 20% padding (80% safe area)
-- **Fix**: Manually adjust padding in the script (line ~70) or edit the maskable PNG
+- **Current**: `make-icons.sh` copies `icon-512.png` directly to `icon-maskable-512.png` without automatic safe-area padding
+- **Fix**: Add 20% safe-area padding manually to `icon-maskable-512.png` in a graphics editor before shipping production updates
 
 ### Issue: Safari pinned tab doesn't show
 
@@ -252,5 +253,5 @@ git commit -m "Update site icons from latest logo"
 
 - Icons are generated from the **logo mark** (emblem/shield), not the full wordmark
 - Maskable icons use 20% padding (80% safe area) per maskable icon guidelines
-- SHA-256 checksums are provided for verification and optional SRI (Subresource Integrity)
+- SHA-256 checksums are provided under `.build/reports/icon-checksums/` for verification and optional SRI (Subresource Integrity). The old `public/icons/checksums/` report URLs are retired.
 - The Safari pinned tab SVG is a simplified monochrome version

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { promises as fs, readFileSync } from "fs";
+import { promises as fs, readFileSync, realpathSync } from "fs";
 import path from "path";
 import crypto from "crypto";
 import * as cheerio from "cheerio";
@@ -274,8 +274,22 @@ export {
   sha,
 };
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
+function isMainEntry() {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      realpathSync(process.argv[1]) ===
+      realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return (
+      path.resolve(process.argv[1]) ===
+      path.resolve(fileURLToPath(import.meta.url))
+    );
+  }
+}
+
+if (isMainEntry()) {
   (async () => {
     const files = await walk(distDir);
     let count = 0;

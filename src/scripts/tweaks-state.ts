@@ -115,16 +115,22 @@ export function isHeroFont(v: unknown): v is HeroFont {
   );
 }
 
-/** Parse unknown state; the dev caller supplies the validated page theme as fallback. */
-export function parse(raw: unknown, fallbackTheme: Theme = DEFAULTS.theme): Tweaks {
-  if (typeof raw !== "object" || raw === null) return { ...DEFAULTS, theme: fallbackTheme };
+/** Parse unknown state; the dev caller supplies validated page fallbacks. */
+export function parse(
+  raw: unknown,
+  fallbackTheme: Theme = DEFAULTS.theme,
+  fallbackHeroFont: HeroFont = DEFAULTS.heroFont,
+): Tweaks {
+  if (typeof raw !== "object" || raw === null) {
+    return { ...DEFAULTS, theme: fallbackTheme, heroFont: fallbackHeroFont };
+  }
   const r = raw as Record<string, unknown>;
   return {
     accent: isAccent(r.accent) ? r.accent : DEFAULTS.accent,
     density: isDensity(r.density) ? r.density : DEFAULTS.density,
     // USMR 14.13 R1: invalid or legacy themes preserve the caller's page theme.
     theme: isTheme(r.theme) ? r.theme : fallbackTheme,
-    heroFont: isHeroFont(r.heroFont) ? r.heroFont : DEFAULTS.heroFont,
+    heroFont: isHeroFont(r.heroFont) ? r.heroFont : fallbackHeroFont,
     showGrid: typeof r.showGrid === "boolean" ? r.showGrid : DEFAULTS.showGrid,
     writingWidget: isWritingWidget(r.writingWidget)
       ? r.writingWidget

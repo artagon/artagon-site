@@ -78,23 +78,23 @@ manually — run the script instead.
 
 <!-- oklch-table:start -->
 
-| Token          | OKLCH                   | sRGB hex  |
-| -------------- | ----------------------- | --------- |
-| `--bg`         | `oklch(0.14 0.008 260)` | `#07090c` |
-| `--bg-1`       | `oklch(0.17 0.008 260)` | `#0d1013` |
-| `--bg-2`       | `oklch(0.2 0.008 260)`  | `#14161a` |
-| `--line`       | `oklch(0.28 0.008 260)` | `#27292d` |
-| `--line-soft`  | `oklch(0.22 0.008 260)` | `#181b1e` |
-| `--fg`         | `oklch(0.96 0.005 85)`  | `#f3f2ee` |
-| `--fg-1`       | `oklch(0.82 0.008 85)`  | `#c6c4be` |
-| `--fg-2`       | `oklch(0.62 0.008 85)`  | `#888681` |
-| `--fg-3`       | `oklch(0.45 0.008 85)`  | `#575550` |
-| `--accent`     | `oklch(0.86 0.14 185)`  | `#3ceedd` |
-| `--accent-dim` | `oklch(0.5 0.1 185)`    | `#00756b` |
-| `--accent-ink` | `oklch(0.18 0.04 185)`  | `#001714` |
-| `--ok`         | `oklch(0.8 0.15 155)`   | `#61da92` |
-| `--warn`       | `oklch(0.82 0.14 65)`   | `#ffb059` |
-| `--bad`        | `oklch(0.66 0.18 25)`   | `#ec5b57` |
+| Token | OKLCH | sRGB hex |
+| --- | --- | --- |
+| `--bg` | `oklch(0.14 0.008 260)` | `#07090c` |
+| `--bg-1` | `oklch(0.17 0.008 260)` | `#0d1013` |
+| `--bg-2` | `oklch(0.2 0.008 260)` | `#14161a` |
+| `--line` | `oklch(0.28 0.008 260)` | `#27292d` |
+| `--line-soft` | `oklch(0.22 0.008 260)` | `#181b1e` |
+| `--fg` | `oklch(0.96 0.005 85)` | `#f3f2ee` |
+| `--fg-1` | `oklch(0.82 0.008 85)` | `#c6c4be` |
+| `--fg-2` | `oklch(0.72 0.008 85)` | `#a7a49f` |
+| `--fg-3` | `oklch(0.62 0.008 85)` | `#888681` |
+| `--accent` | `oklch(0.86 0.14 185)` | `#3ceedd` |
+| `--accent-dim` | `oklch(0.5 0.1 185)` | `#00756b` |
+| `--accent-ink` | `oklch(0.18 0.04 185)` | `#001714` |
+| `--ok` | `oklch(0.8 0.15 155)` | `#61da92` |
+| `--warn` | `oklch(0.82 0.14 65)` | `#ffb059` |
+| `--bad` | `oklch(0.66 0.18 25)` | `#ec5b57` |
 
 <!-- oklch-table:end -->
 
@@ -111,8 +111,7 @@ manually — run the script instead.
   - Provides a verified reference for license-checker tools (see license gap note below).
 - **npm package:** `@google/design.md@0.1.1` (exact pin, no caret)
 - **Pinned upstream commit SHA:** `97b4df92901b9353fbc71cfe1b51dad1ece01708`
-  - Recorded in `.agents/adopt-design-md-format/pins.json`.
-  - Also recorded in `openspec/config.yaml` → `context.upstream_commit_sha`.
+  - Recorded in `AGENTS.md` ("Symbolic references" table) and `openspec/config.yaml` (`context` block).
 - **Captured at:** 2026-05-02
 
 ### npm package.json license field gap
@@ -151,7 +150,7 @@ This section governs the **drift** gate (CSS tokens outside DESIGN.md), not the 
 
 Tokens: `` `--ink` ``, `` `--bg-alt` ``, `` `--surface` ``, `` `--muted` ``, `` `--primary` ``, `` `--text` ``, `` `--border` ``, `` `--ring` ``, `` `--maxw` ``, `` `--radius` ``, `` `--shadow` ``.
 
-Pre-existing theme primitives that pre-date DESIGN.md adoption. They power the legacy `:root` and `:root[data-theme="…"]` blocks that ship the twilight/midnight/slate palette switch the marketing site relies on today. Each one will either fold into a DESIGN.md frontmatter token (e.g. `--text` → `colors.fg`, `--surface` → `colors.bg-1`) or be retired entirely as the redesign in `update-site-marketing-redesign` lands. Until that work concludes the names cannot be removed without breaking every component that references them, so they live on this allow-list as transitional surface area, scheduled for removal under a future `migrate-legacy-tokens-to-layer` OpenSpec change (not yet filed) coordinated with the redesign archive.
+Pre-existing theme primitives that pre-date DESIGN.md adoption. They power the legacy `:root` and `:root[data-theme="…"]` blocks that ship the twilight/midnight/slate palette switch the marketing site relies on today. Each one will either fold into a DESIGN.md frontmatter token (e.g. `--text` → `colors.fg`, `--surface` → `colors.bg-1`) or be retired entirely as the redesign in `update-site-marketing-redesign` lands. Until that work concludes the names cannot be removed without breaking every component that references them, so they live on this allow-list as transitional surface area, scheduled for removal under the tracked `migrate-legacy-tokens-to-layer` OpenSpec change coordinated with the redesign archive.
 
 ### 6.2 Brand triad
 
@@ -193,7 +192,7 @@ Four-level shadow ramp plus a brand-tinted accent glow. DESIGN.md §5 "Shapes" l
 
 Tokens: `` `--spacing-section` ``, `` `--spacing-section-simple` ``, `` `--spacing-section-large` ``, `` `--spacing-hero-block` ``, `` `--spacing-hero-top` ``, `` `--spacing-hero-inline` ``, `` `--spacing-hero-bottom` ``, `` `--padding-card` ``, `` `--padding-card-compact` ``, `` `--padding-card-inline` ``, `` `--margin-section-header` ``, `` `--margin-content-block` ``, `` `--margin-subsection` ``.
 
-Page-rhythm spacing utilities (the 120px section rhythm from DESIGN.md §4 "Layout" line 346, plus card-padding and section-header margins; pre-pt375 cite was incorrectly §3.3 "Tracking rules" — that section is about typography tracking, not section rhythm). The DESIGN.md `spacing` namespace declares the _atomic_ spacing scale (`xs`/`sm`/`md`/`lg`/`xl`/`2xl`); these tokens compose those atoms into named _page-level_ utilities. They are intentionally one layer up from the design contract — promoting them would let designers redefine "section padding" by editing CSS, which is the wrong abstraction layer for the contract.
+Page-rhythm spacing utilities (the 120px section rhythm from DESIGN.md §4 "Layout" line 397, plus card-padding and section-header margins; pre-pt375 cite was incorrectly §3.3 "Tracking rules" — that section is about typography tracking, not section rhythm). The DESIGN.md `spacing` namespace declares the _atomic_ spacing scale (`xs`/`sm`/`md`/`lg`/`xl`/`2xl`); these tokens compose those atoms into named _page-level_ utilities. They are intentionally one layer up from the design contract — promoting them would let designers redefine "section padding" by editing CSS, which is the wrong abstraction layer for the contract.
 
 ### 6.9 Gap tokens
 
@@ -205,13 +204,13 @@ T-shirt-sized `gap` aliases used inside grid and flex layouts. They map onto the
 
 Tokens: `` `--radius` ``, `` `--radius-card` ``, `` `--radius-sm` ``, `` `--radius-tiny` ``, `` `--radius-lg` ``, `` `--radius-xl` ``, `` `--radius-full` ``.
 
-The DESIGN.md `rounded` namespace declares four canonical radii (`sm` = 4px, `md` = 8px, `lg` = 12px, `xl` = 16px). The CSS tokens here are the legacy alias spelling — `--radius-sm` (8px) precedes the DESIGN.md scale and disagrees with it (DESIGN.md `rounded.sm` = 4px). They are kept on the allow-list rather than retired now to avoid a flag-day rename across every Astro component; the future `migrate-legacy-tokens-to-layer` OpenSpec change (not yet filed) will reconcile in a single sweep that maps `--radius-sm` → `--rounded-md`, `--radius-tiny` → `--rounded-sm`, etc. `--radius-full` (999px) is the pill-radius from DESIGN.md §5 "Shapes" line 382 (`Pill | 999px | Standards chips, glow-tag, dots`) and has no `rounded` equivalent (pre-pt376 cite was incorrectly §3.4 "Hero display override" — that section describes the `[data-hero-font]` typography switch, not shape tokens).
+The DESIGN.md `rounded` namespace declares four canonical radii (`sm` = 4px, `md` = 8px, `lg` = 12px, `xl` = 16px). The CSS tokens here are the legacy alias spelling — `--radius-sm` (8px) precedes the DESIGN.md scale and disagrees with it (DESIGN.md `rounded.sm` = 4px). They are kept on the allow-list rather than retired now to avoid a flag-day rename across every Astro component; the tracked `migrate-legacy-tokens-to-layer` OpenSpec change will reconcile in a single sweep that maps `--radius-sm` → `--rounded-md`, `--radius-tiny` → `--rounded-sm`, etc. `--radius-full` (999px) is the pill-radius from DESIGN.md §5 "Shapes" line 438 (`Pill | 999px | Standards chips, glow-tag, dots`) and has no `rounded` equivalent (pre-pt376 cite was incorrectly §3.4 "Hero display override" — that section describes the `[data-hero-font]` typography switch, not shape tokens).
 
 ### 6.11 Layout chrome
 
 Tokens: `` `--nav-h` ``, `` `--ctl-h` ``, `` `--section-pad` ``, `` `--container-max` ``.
 
-Layout-chrome constants — sticky-header height, control-row height, section padding-block via `clamp()`, content max-width. These are layout primitives, not design tokens; DESIGN.md models the _aesthetic_ contract, not the layout grid (which lives in §4 "Layout" prose: 8-point grid at line 345, `--maxw: 1240px` at line 350, 120px section rhythm at line 346 — pre-pt376 cite was incorrectly §3.3 "Tracking rules" which is typography). Codifying them as CSS custom properties is a CSS implementation detail.
+Layout-chrome constants — sticky-header height, control-row height, section padding-block via `clamp()`, content max-width. These are layout primitives, not design tokens; DESIGN.md models the _aesthetic_ contract, not the layout grid (which lives in §4 "Layout" prose: 8-point grid at line 396, `--maxw: 1240px` at line 401, 120px section rhythm at line 397 — pre-pt376 cite was incorrectly §3.3 "Tracking rules" which is typography). Codifying them as CSS custom properties is a CSS implementation detail.
 
 ### 6.12 Roadmap module-local tokens
 
@@ -227,18 +226,19 @@ OKLCH-native colour primitives that power the new-design system being introduced
 
 <!-- USMR site-g3f: production midnight surface variant, Default unchanged. -->
 
-The production `midnight` theme overrides only the five surface tokens listed
-in DESIGN.md §2.4. Like twilight, it sets `--bg` unlayered. The four staging
-surfaces `--nd-bg-1`, `--nd-bg-2`, `--nd-line`, and `--nd-line-soft` are overridden
-inside `@layer tokens`; the public surface aliases retain their `var(--nd-*)`
-direction. This lets the unlayered forced-colors map override the public surfaces
-in either theme. These existing staging names remain covered by this allow-list;
-no new frontmatter colors are needed. The upstream format has one flat palette,
-so frontmatter continues to represent default `twilight`. Theme comparison tables
-put the twilight OKLCH value immediately after the token name, followed by the
-midnight variant: the parity gate's single-value token map must continue comparing
-frontmatter with twilight. The contrast gate reads both palettes from production
-CSS independently of that frontmatter representation.
+The production `midnight` theme overrides the five surface tokens listed in
+DESIGN.md §2.4. Base and theme-specific `--bg` canvas values, plus the four
+staging surfaces `--nd-bg-1`, `--nd-bg-2`, `--nd-line`, and `--nd-line-soft`,
+live inside `@layer tokens`; the public surface aliases retain their
+`var(--nd-*)` direction. This lets the unlayered forced-colors map override the
+canvas and public surfaces in either theme. These existing staging names remain
+covered by this allow-list; no new frontmatter colors are needed. The upstream
+format has one flat palette, so frontmatter continues to represent default
+`twilight`. Theme comparison tables put the twilight OKLCH value immediately
+after the token name, followed by the midnight variant: the parity gate's
+single-value token map must continue comparing frontmatter with twilight. The
+contrast gate reads both palettes from production CSS independently of that
+frontmatter representation.
 
 ### 6.14 Elevation scale
 

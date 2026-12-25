@@ -13,10 +13,21 @@ BRAND_BG=${BRAND_BG:-#0B1220}
 MASK_BG=${MASK_BG:-#0B1220}
 PINNED_COLOR=${PINNED_COLOR:-#0EA5E9}
 
+# LAYOUT-10B / F-41: resolve build.config.ts from cwd (for disposable fixtures) or repo root.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "./build.config.ts" ]]; then
+  CONFIG_PATH="./build.config.ts"
+else
+  CONFIG_PATH="$(cd "${SCRIPT_DIR}/../.." && pwd)/build.config.ts"
+fi
+CHECKSUMS=$(CONFIG_PATH="$CONFIG_PATH" node --input-type=module -e 'import { pathToFileURL } from "node:url"; const { BUILD } = await import(pathToFileURL(process.env.CONFIG_PATH).href); process.stdout.write(BUILD.reports.iconChecksums)')
+
 echo "🎨 Artagon Icon Pipeline"
 echo "========================"
 
-mkdir -p "$OUT" tmp/icons
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/artagon-icons.XXXXXX")"
+trap 'rm -rf "$TMP_DIR"' EXIT
+mkdir -p "$OUT"
 
 # 1) Choose best source (prefer SVG > PNG)
 SOURCE=""
@@ -46,47 +57,35 @@ fi
 echo "→ Generating base 1024px image..."
 if [[ "$SOURCE_TYPE" == "svg" ]]; then
   # SVG to PNG using rsvg-convert
-  rsvg-convert -w 1024 -h 1024 -o tmp/icons/mark-1024.png "$SOURCE"
+  rsvg-convert -w 1024 -h 1024 -o "${TMP_DIR}/mark-1024.png" "$SOURCE"
 else
-  # PNG to PNG with resize (using sips)
-  sips -z 1024 1024 -s format png "$SOURCE" --out tmp/icons/mark-1024.png >/dev/null 2>&1
+  # PNG to PNG with resize (using sips; preserve stderr on errors)
+  sips -z 1024 1024 -s format png "$SOURCE" --out "${TMP_DIR}/mark-1024.png" >/dev/null
 fi
 
-# 3) Create padded version for maskable icons (20% padding = 80% scale)
-echo "→ Creating maskable variant with safe padding..."
-# Create a 1024x1024 canvas with the mark at 80% scale centered
-sips -z 819 819 tmp/icons/mark-1024.png --out tmp/icons/mark-819.png >/dev/null 2>&1
-
-# For maskable, we need to add padding - using sips to create a padded version
-# Note: sips can't add padding directly, so we'll use the scaled version
-cp tmp/icons/mark-819.png tmp/icons/mark-1024-pad.png
-
-# 4) Generate all required PNG sizes
+# 3) Generate all required PNG sizes
 echo "→ Generating PNG icons..."
 sizes=(512 384 256 192 180 128 96 64 48 32 16)
 for size in "${sizes[@]}"; do
-  sips -z "$size" "$size" tmp/icons/mark-1024.png --out "$OUT/icon-${size}.png" >/dev/null 2>&1
+  sips -z "$size" "$size" "${TMP_DIR}/mark-1024.png" --out "$OUT/icon-${size}.png" >/dev/null
   echo "  ✓ icon-${size}.png"
 done
 
-# 5) Apple touch icon (180x180)
+# 4) Apple touch icon (180x180)
 echo "→ Creating Apple touch icon..."
 cp "$OUT/icon-180.png" "$OUT/apple-touch-icon.png"
 echo "  ✓ apple-touch-icon.png"
 
-# 6) Maskable icon with dark background
+# 5) Maskable icon (manual safe-area padding recommended for production)
 echo "→ Creating maskable icon..."
-# Create maskable by adding dark background
-# Since we can't easily composite with sips, we'll use the standard icon for now
-# In production, this should have proper padding with background
 cp "$OUT/icon-512.png" "$OUT/icon-maskable-512.png"
 echo "  ⚠  maskable icon created (note: manual padding recommended for production)"
 
-# 7) Create multi-resolution ICO file
+# 6) Create multi-resolution ICO file
 echo "→ Creating favicon.ico..."
 # macOS sips can convert to ICO but only single-size
 # For multi-size ICO, we'll create a basic one from 32px
-sips -s format ico "$OUT/icon-32.png" --out "$OUT/favicon.ico" >/dev/null 2>&1 || {
+sips -s format ico "$OUT/icon-32.png" --out "$OUT/favicon.ico" >/dev/null || {
   # Fallback: just copy the 32px PNG as favicon (browsers support this)
   cp "$OUT/icon-32.png" "$OUT/favicon.ico"
   echo "  ⚠  Using PNG fallback for favicon.ico"
@@ -111,26 +110,23 @@ fi
 
 # 9) Generate checksums for verification
 echo "→ Generating SHA-256 checksums..."
-mkdir -p "$OUT/checksums"
+mkdir -p "$CHECKSUMS"
 for file in "$OUT"/*.png "$OUT"/*.svg "$OUT"/*.ico; do
   [[ -f "$file" ]] || continue
   filename=$(basename "$file")
   # Base64 encoded SHA-256 (for SRI)
-  shasum -a 256 "$file" | awk '{print $1}' | xxd -r -p | base64 > "$OUT/checksums/${filename}.sha256.base64"
+  shasum -a 256 "$file" | awk '{print $1}' | xxd -r -p | base64 > "$CHECKSUMS/${filename}.sha256.base64"
   # Hex SHA-256
-  shasum -a 256 "$file" | awk '{print $1}' > "$OUT/checksums/${filename}.sha256.hex"
+  shasum -a 256 "$file" | awk '{print $1}' > "$CHECKSUMS/${filename}.sha256.hex"
 done
-echo "  ✓ Checksums written to $OUT/checksums/"
+echo "  ✓ Checksums written to $CHECKSUMS/"
 
 # 10) Summary
 echo ""
 echo "✅ Icon generation complete!"
 echo "   Output directory: $OUT"
 echo "   Generated files:"
-find "$OUT" -type f ! -path "*/checksums/*" -exec basename {} \; | sort | sed 's/^/     - /'
-
-# Cleanup temp files
-rm -rf tmp/icons
+find "$OUT" -type f -exec basename {} \; | sort | sed 's/^/     - /'
 
 echo ""
 echo "📋 Next steps:"

@@ -189,13 +189,16 @@ verbatim into the build output). `src/layouts/BaseLayout.astro` references
 the file via a `<link rel="stylesheet" href="/assets/theme.css">` tag, so
 every Astro page in `src/pages/*.astro` picks up the same token set.
 
-**Token aliasing.** Except for the unlayered `--bg` canvas token, the public tokens listed below (`--bg-1/2`,
+**Token aliasing.** Base and theme-specific declarations for the public tokens
+listed below (`--bg`, `--bg-1/2`,
 `--line`, `--line-soft`, `--fg`, `--fg-1/2/3`, `--accent`, `--accent-dim`,
-`--accent-ink`, `--ok`, `--warn`, `--bad`) are aliases over an internal
-`--nd-*` staging set defined earlier in `theme.css`. Midnight overrides
-`--bg` unlayered, like twilight, and the four staging surface values inside
-`@layer tokens` (§2.4). Public surface aliases keep their `var(--nd-*)`
-direction so the unlayered forced-colors map can override them.
+`--accent-ink`, `--ok`, `--warn`, `--bad`) live in `@layer tokens` in
+`theme.css`. Except for the theme-specific `--bg` canvas values, they are
+aliases over an internal `--nd-*` staging set defined earlier in `theme.css`.
+Midnight overrides `--bg` and the four staging surface values inside
+`@layer tokens` (§2.4); twilight declares its `--bg` value in the same layer.
+Public surface aliases keep their `var(--nd-*)` direction so the unlayered
+forced-colors map can override them.
 The public names are the
 **stable contract** — components consume them. The `--nd-*` set is the
 new-design vocabulary verbatim; preserved so future palette experiments
@@ -286,13 +289,18 @@ allow-lists are checked against it.
 | `--line-soft` | `oklch(0.22 0.008 260)` | `oklch(0.20 0.020 195)` |
 
 The `--fg` family, `--accent`, `--accent-dim`, `--accent-ink`, `--ok`,
-`--warn`, and `--bad` stay identical between themes. Midnight sets
-`--nd-bg-1`, `--nd-bg-2`, `--nd-line`, and `--nd-line-soft` to the four surface
-values above inside `@layer tokens`. The public surface tokens continue to
-alias those staging tokens. Only `--bg` is overridden unlayered, as in twilight;
-the other surfaces remain overridable by the unlayered forced-colors map.
-Both themes keep `--surface: var(--bg-1)`. Frontmatter stays the twilight
-palette; runtime variant values are documented under `docs/design-md.md` §6.13.
+`--warn`, and `--bad` stay identical between themes. Midnight sets `--bg` and
+`--nd-bg-1`, `--nd-bg-2`, `--nd-line`, and `--nd-line-soft` inside
+`@layer tokens`; twilight's `--bg` value is in that layer as well. The public
+surface tokens continue to alias the staging tokens. This keeps the canvas and
+surfaces overridable by the unlayered forced-colors map. Both themes keep
+`--surface: var(--bg-1)`. Frontmatter stays the twilight palette; runtime
+variant values are documented under `docs/design-md.md` §6.13.
+
+Palette-sensitive visual coverage (USMR 14.89, `site-ukx`) uses a shared screenshot policy: per-pixel color threshold `0.01`, differing-pixel ratio at most `0.001` (0.1%), and disabled animations. In-memory historical palette and bounded-patch controls exercise the installed Playwright comparator. Linux calibration and baseline reseeding remain pending in `site-grc`; these controls do not establish rendered baseline acceptance.
+
+Browser chrome `theme-color` follows the selected theme's canvas, using the
+sRGB values in `src/data/theme-colors.ts` (USMR 14.91).
 
 Only a valid stored Tweaks theme overrides the production pre-paint choice.
 Missing, legacy (`dark`/`light`), or invalid Tweaks themes leave the page theme
@@ -444,10 +452,9 @@ Each component has: **purpose**, **anatomy**, **tokens used**, **a11y notes**,
 
 **Purpose.** Primary wayfinding. Sticky, backdrop-blurred, 64px tall.
 
-**Anatomy.** Wordmark (left) · 4-item link row · right cluster (GitHub 34×34 icon button, Playground ghost CTA, Request access primary CTA, theme toggle).
+**Anatomy.** Wordmark (left) · 6-item link row · right cluster (GitHub 34×34 icon button, Playground ghost CTA, Request access primary CTA). Theme switching is exposed only in the dev-only Tweaks panel (`ThemeToggle` was removed from the production header in USMR `pt87`).
 
-**Links (top nav):** Platform · Use cases · Standards · Writing — exactly 4 (canonical BaseLayout.jsx:203-208). Bridge / Roadmap surface via /bridge and /roadmap routes + the home Explore grid; they are NOT in the primary nav. GitHub is a 34×34 rounded-square icon button in `.right`, NOT a `<li>` in the link list (canonical BaseLayout.jsx:220-238).
-**Deliberately excluded:** Bridge (link in footer + Explore card on home), Roadmap (link in footer + Explore card on home).
+**Links (top nav):** Platform · Bridge · Use cases · Standards · Roadmap · Blog — 6 items in that order (`src/components/Header.astro`, canonical `index.html:560-567`; `/writing` is the route path and `"Blog"` is its nav label). GitHub is a 34×34 rounded-square icon button in `.right`, NOT a `<li>` in the link list.
 
 **Tokens.** `--bg` (72% w/ backdrop blur) · `--line-soft` · `--fg-1` · `--accent` (active underline).
 
@@ -458,7 +465,7 @@ Each component has: **purpose**, **anatomy**, **tokens used**, **a11y notes**,
 **Mobile menu (USMR Phase 5.5.11).** Below 720px viewport the link list and right cluster collapse. A 44×44 hamburger button (`<button class="nav-toggle">`) appears; clicking toggles `body.nav-open`. Open-state slides the link panel below the sticky bar (`top: 64px`) and docks the CTA cluster at the viewport bottom (`top: auto; bottom: 0`). Hamburger spans rotate into an `X` via `translate + rotate(±45deg)`; `prefers-reduced-motion: reduce` zeros the transition. Inline `<script>` binds the click handler and toggles the button's `aria-expanded`. Replaces the 5.1-era `.menu` / `.menu-btn` block deleted in 5.5.11.
 
 **Do** use sentence case for link labels.
-**Don't** add a seventh top-level link without deleting one — the ceiling is 5 text links + 1 icon + 2 CTAs.
+**Don't** add a seventh top-level link without deleting one — the ceiling is 6 text links + 1 icon + 2 CTAs.
 
 ### 6.2 Footer
 
@@ -472,10 +479,10 @@ Each component has: **purpose**, **anatomy**, **tokens used**, **a11y notes**,
 
 - Copyright format: `© {YEAR} Artagon, Inc. — Philadelphia, PA`.
 - Version string format: `v{semver} — build {7-char git sha}`.
-- "Built on Astro · Open-source core · Apache 2.0" is the stack credit line. Do not edit.
+- "Built on Astro · All rights reserved" is the stack credit line (`src/components/Footer.astro`). Do not edit casually.
 - Column links are LEFT-ALIGNED inside each column (default `text-align: start`); the `.footer-col ul` MUST set `align-items: stretch` to override the global `nav ul { align-items: center }` rule that the header relies on (Footer.astro wraps cols in `<nav>` for semantics, so the descendant selector cascades in).
 - Link row density (canonical Hero.jsx:293-296): `font-size: 13.5px`, `line-height: 1.55`, `padding-block: 2px`, `gap: 10px`. Center-to-center distance is ~34.9 px, ≥ WCAG 2.5.8 AA (24×24) under the dense-link-block spacing rule. Do NOT enforce `min-height: 44px` on each link — it visually centers each label inside a 44 px box and inflates the column to ~250 px (canonical column reads as ~120 px).
-- The brand column has wordmark + positioning blurb ONLY. ThemeToggle was injected here in 5.1g; that placement was non-canonical and was removed in 5.5.16. The toggle still ships in the header `.right` cluster — the footer is a sitemap, not a control surface.
+- The brand column has wordmark + positioning blurb ONLY. ThemeToggle was removed from the footer in `5.5.16` and from the production header in `pt87`; theme switching lives exclusively in the dev-only Tweaks panel.
 - Developers column composition (canonical BaseLayout.jsx:258-264): Docs · SDKs · CLI · GitHub · Standards. The 5.5.3 port renamed CLI → Playground; 5.5.16-pt5 reverted that rename. CLI lands on `'#'` placeholder until the route ships (same canonical pattern Legal uses for Terms / Trust center / DPA / Sub-processors).
 
 **Forced-colors override (USMR 5.5.16-pt125)**: link hover/focus → `Highlight`; column h3 → `CanvasText`; meta strip → `GrayText`. The Footer renders on every page, so the OS-palette mapping must be explicit here just like the Header.
@@ -815,7 +822,7 @@ Footer
 **Diagrams.**
 
 - **Authoring formats accepted (in priority order):**
-  1. **SVG** committed to the repo (`assets/diagrams/<slug>.svg`). Inline-rendered, never `<img>`. Required: `<title>` + `<desc>` for a11y.
+  1. **SVG** committed to the repo (`src/assets/diagrams/<slug>.svg`). Inline-rendered, never `<img>`. Required: `<title>` + `<desc>` for a11y.
   2. **Mermaid** in fenced ` `mermaid ` ` blocks. Compiled to SVG at build with `@mermaid-js/mermaid-cli`. Themed via the same Artagon palette — never the default Mermaid pastel.
   3. **D2** in fenced ` `d2 ` ` blocks. Compiled at build with `terrastruct/d2`. Use for sequence + grid diagrams Mermaid handles poorly.
   4. **PNG/WebP screenshots** with intrinsic `width`/`height` attrs and `alt`. Last resort.
@@ -1340,19 +1347,19 @@ Component CSS authors: do not use `font-size: <rem>` inside `input` / `textarea`
 
 ## 10 · Content model
 
-Copy lives in Astro content collections. Editorial surfaces — the home, pillar pages, use-case pages, blog posts — are MDX files under `src/content/pages/` and `src/content/posts/`.
+Copy lives in Astro content collections. Editorial surfaces — the home, pillar pages, use-case pages, blog posts — are MDX files under `src/content/pages/` and `src/content/writing/` (with authors under `src/content/authors/`).
 
 **Authoring rules.**
 
 - Frontmatter: `title`, `description`, `eyebrow`, `accent` (optional override), `status` (`draft` | `published`).
-- Body: MDX with imported components (`<StandardChip>`, `<TrustChain>`, etc.).
+- Body: MDX with imported components (`<Standard>`, `<TrustChainIsland>`, etc.).
 - No inline styles. No ad-hoc colors. Use tokens.
 
 **Editorial review checklist.**
 
 - [ ] Headline is specific (no "modern, secure, scalable")
 - [ ] At least one concrete number (latency, IAL level, RFC number)
-- [ ] At least one `<StandardChip>` if standards are mentioned
+- [ ] At least one `<Standard>` chip if standards are mentioned
 - [ ] Positioning line appears or is intentionally omitted
 - [ ] All external links use `rel="noopener noreferrer"`
 - [ ] Passes axe-core at AA
@@ -1407,6 +1414,9 @@ All of: `.glow-tag`, chain-spinner, shimmer, breathe, halo, ping are disabled un
 | `--bad`/`--warn`  | `Mark`       |
 | `--line`          | `CanvasText` |
 
+The base and theme-specific `--bg` values live in `@layer tokens`, so this
+unlayered map overrides the twilight and midnight canvas values consistently.
+
 All decorative `box-shadow` declarations and keyframe animations halt under forced-colors; component-scoped overrides (`TrustChainIsland.css`) handle composition-specific cases (pass border = `Highlight`, fail border = `Mark`).
 
 ### 11.8 Touch tap-toggle
@@ -1436,7 +1446,7 @@ Site-wide rule in `public/assets/theme.css`: every `<a>`, `<button>`, `<input>`,
 
 - Preload the hero display font only.
 - `font-display: swap` with `size-adjust` tuned per family.
-- No 3rd-party fonts from Google Fonts CDN in production — self-host.
+- No 3rd-party fonts from Google Fonts CDN in production — self-host (tracked by in-flight `self-host-woff2-fonts`; `scripts/verify-font-self-hosting.mjs` emits a migration warning while the Google Fonts loader remains and hard-fails once removed).
 - One web component per page maximum (`<deck-stage>` is the only one used, in prototypes).
 
 ---
@@ -1448,7 +1458,7 @@ Site-wide rule in `public/assets/theme.css`: every `<a>`, `<button>`, `<input>`,
 Design changes follow OpenSpec:
 
 1. Open `openspec/changes/<change-id>/proposal.md` with rationale.
-2. Include deltas for affected specs (`site-content`, `site-navigation`, `site-design-system`, `site-standards-registry`, `site-bridge-story`, `style-system`).
+2. Include deltas for affected specs (`site-content`, `site-navigation`, `design-system-format`, `site-standards-registry`, `site-bridge-story`, `style-system`).
 3. Update DESIGN.md in the same PR if the change touches brand, voice, or primitives.
 4. Ship; archive proposal.
 
@@ -1457,14 +1467,14 @@ Design changes follow OpenSpec:
 A PR cannot merge without:
 
 - [ ] axe-core passes on changed pages
-- [ ] Lighthouse ≥ 95 on Performance, Accessibility, Best Practices
+- [ ] Lighthouse CI meets `scripts/fixtures/lhci-assertions.json` thresholds (Accessibility ≥ 0.90 error, Performance ≥ 0.85 warn, Best Practices ≥ 0.90 warn, SEO ≥ 0.90 warn; tighten to ≥ 0.95 once USMR archives)
 - [ ] No new external link missing `rel="noopener noreferrer"`
 - [ ] DESIGN.md updated if any §2 foundation or §6 component changed
 - [ ] Screenshots at 360px, 768px, 1440px attached to the PR
 
 ### 13.3 What this document is not
 
-- Not a code style guide (see `AGENTS.md`, `CONTRIBUTING.md`)
+- Not a code style guide (see `AGENTS.md`, `openspec/contributing.md`)
 - Not a component API reference (see JSDoc in source)
 - Not a brand guide for print / video / merch (out of scope)
 
